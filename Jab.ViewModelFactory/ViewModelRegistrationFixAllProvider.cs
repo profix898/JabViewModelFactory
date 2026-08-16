@@ -106,23 +106,27 @@ internal sealed class ViewModelRegistrationFixAllProvider : FixAllProvider
                     if (!props.TryGetValue("viewModelShort", out var viewModelShort) || String.IsNullOrEmpty(viewModelShort))
                         continue;
 
+                    var vmShort = viewModelShort!;
                     var funcType = props.TryGetValue("funcType", out var ft) ? ft ?? "" : "";
                     var injectedSignature = props.TryGetValue("injectedSignature", out var sig) ? sig ?? "" : "";
+                    var factoryName = props.TryGetValue("factoryName", out var fn) && !String.IsNullOrEmpty(fn)
+                                          ? fn!
+                                          : FactoryNaming.CreateFactoryName(vmShort);
                     var hasAttribute = props.TryGetValue("hasAttribute", out var ha) && ha == "True";
                     var hasStub = props.TryGetValue("hasStub", out var hs) && hs == "True";
 
                     // Add attribute if missing
                     if (!hasAttribute && !String.IsNullOrEmpty(funcType))
                     {
-                        var attr = CreateAttribute("Transient", funcType, viewModelShort);
-                        var inferredViewName = InferViewNameFromViewModel(viewModelShort);
+                        var attr = CreateAttribute("Transient", funcType, factoryName);
+                        var inferredViewName = InferViewNameFromViewModel(vmShort);
                         attributesToAdd.Add(new AttributeToAdd(attr, inferredViewName));
                     }
 
                     // Add stub if missing
                     if (!hasStub)
                     {
-                        var stub = CreatePartialMethodStub(funcType, viewModelShort, injectedSignature);
+                        var stub = CreatePartialMethodStub(funcType, factoryName, injectedSignature);
                         if (stub is not null)
                             stubsToAdd.Add(stub);
                     }
@@ -168,7 +172,7 @@ internal sealed class ViewModelRegistrationFixAllProvider : FixAllProvider
         return node.FirstAncestorOrSelf<ClassDeclarationSyntax>();
     }
 
-    private static AttributeSyntax CreateAttribute(string lifetime, string funcType, string viewModelShort)
+    private static AttributeSyntax CreateAttribute(string lifetime, string funcType, string factoryName)
     {
         var genericName = SyntaxFactory.GenericName(SyntaxFactory.Identifier(lifetime))
                                        .WithTypeArgumentList(SyntaxFactory.TypeArgumentList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.ParseTypeName(funcType))));
@@ -176,11 +180,10 @@ internal sealed class ViewModelRegistrationFixAllProvider : FixAllProvider
         return SyntaxFactory.Attribute(genericName,
                                        SyntaxFactory.AttributeArgumentList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.AttributeArgument(SyntaxFactory.NameEquals("Factory"),
                                                                                                                     null,
-                                                                                                                    SyntaxFactory.ParseExpression($"nameof(Create{
-                                                                                                                        viewModelShort})")))));
+                                                                                                                    SyntaxFactory.ParseExpression($"nameof({factoryName})")))));
     }
 
-    private static MethodDeclarationSyntax? CreatePartialMethodStub(string funcType, string viewModelShort, string injectedSignature)
+    private static MethodDeclarationSyntax? CreatePartialMethodStub(string funcType, string factoryName, string injectedSignature)
     {
         if (String.IsNullOrEmpty(funcType))
             return null;
@@ -206,7 +209,7 @@ internal sealed class ViewModelRegistrationFixAllProvider : FixAllProvider
             }
         }
 
-        return SyntaxFactory.MethodDeclaration(SyntaxFactory.ParseTypeName(funcType), $"Create{viewModelShort}")
+        return SyntaxFactory.MethodDeclaration(SyntaxFactory.ParseTypeName(funcType), factoryName)
                             .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword), SyntaxFactory.Token(SyntaxKind.StaticKeyword),
                                                                    SyntaxFactory.Token(SyntaxKind.PartialKeyword)))
                             .WithParameterList(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(parameters)))

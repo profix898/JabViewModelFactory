@@ -13,7 +13,7 @@ namespace Jab.ViewModelFactory;
 
 /// <summary>
 /// Provides a code fix for the JVMF004 diagnostic produced by the analyzer.
-/// When applied the fix marks a constructor with the <see cref="InjectionConstructorAttribute" />
+/// When applied the fix marks a constructor with <c>[InjectionConstructor]</c>
 /// and adds a using directive for the attribute's namespace if needed.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(InjectionConstructorFixProvider))]

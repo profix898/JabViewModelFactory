@@ -29,10 +29,10 @@ internal sealed class ViewModelFactoryInfo
     /// <summary>The factory method name (e.g., CreateMainViewModel).</summary>
     public string FactoryName { get; }
 
-    /// <summary>The Func type (e.g., Func&lt;Guid, ViewModel&gt;).</summary>
+    /// <summary>The factory delegate type (Func&lt;...&gt; or custom delegate).</summary>
     public INamedTypeSymbol FuncType { get; }
 
-    /// <summary>The Func type as a display string for attributes.</summary>
+    /// <summary>The factory delegate type as a display string for attributes.</summary>
     public string FuncTypeDisplay { get; }
 
     /// <summary>Injected parameters from the ViewModel constructor (after runtime params).</summary>
@@ -41,37 +41,43 @@ internal sealed class ViewModelFactoryInfo
     /// <summary>The injected parameter signature for the factory method (e.g., "ApiClient d0, ILogger d1").</summary>
     public string InjectedSignature { get; }
 
-    /// <summary>Runtime types passed to the Func (all type args except the last).</summary>
+    /// <summary>Runtime types passed to the factory delegate.</summary>
     public ImmutableArray<ITypeSymbol> RuntimeTypes { get; }
 
     /// <summary>The ViewModel type.</summary>
     public INamedTypeSymbol ViewModel { get; }
 
     /// <summary>
-    /// Creates factory info from a ViewModel and its Func type.
+    /// Creates factory info from a ViewModel and its factory delegate type.
     /// Returns null if the ViewModel constructor cannot be resolved.
     /// </summary>
-    public static ViewModelFactoryInfo? Create(INamedTypeSymbol viewModel, INamedTypeSymbol funcType)
+    /// <param name="viewModel">ViewModel type (return type of the delegate).</param>
+    /// <param name="funcType">Func&lt;...&gt; or custom delegate type.</param>
+    /// <param name="factoryNameFormat">Optional format; default <c>Create{ViewModel}</c>.</param>
+    public static ViewModelFactoryInfo? Create(INamedTypeSymbol viewModel, INamedTypeSymbol funcType, string? factoryNameFormat = null)
     {
         if (viewModel is null || funcType is null)
             return null;
 
-        // Extract runtime types (all type args except the last, which is the ViewModel)
-        var typeArgs = funcType.TypeArguments;
-        if (typeArgs.Length < 1)
+        if (!DelegateTypeHelper.TryGetDelegateShape(funcType, out var runtimeArr, out var returnType))
             return null;
 
-        var runtimeTypes = typeArgs.RemoveAt(typeArgs.Length - 1);
+        if (returnType is not INamedTypeSymbol returnedVm || !SymbolEqualityComparer.Default.Equals(returnedVm, viewModel))
+        {
+            // Allow caller to pass viewModel separately; prefer shape return type if it matches
+            if (returnType is INamedTypeSymbol rt)
+                viewModel = rt;
+        }
 
-        // Find the best matching constructor on the ViewModel
+        var runtimeTypes = runtimeArr.ToImmutableArray();
+
         var injectedParams = GetInjectedParameters(viewModel, runtimeTypes);
         if (injectedParams.IsDefault)
             return null;
 
-        var factoryName = $"Create{viewModel.Name}";
+        var factoryName = FactoryNaming.CreateFactoryName(viewModel.Name, factoryNameFormat);
         var funcTypeDisplay = funcType.ToDisplayString();
 
-        // Build injected signature
         var injectedSigParts = new List<string>(injectedParams.Length);
         for (var i = 0; i < injectedParams.Length; i++)
         {
@@ -83,32 +89,23 @@ internal sealed class ViewModelFactoryInfo
         return new ViewModelFactoryInfo(viewModel, funcType, factoryName, runtimeTypes, injectedParams, funcTypeDisplay, injectedSignature);
     }
 
-    /// <summary>
-    /// Gets the injected parameters from the ViewModel constructor (parameters after the runtime types).
-    /// </summary>
     private static ImmutableArray<IParameterSymbol> GetInjectedParameters(INamedTypeSymbol viewModel, ImmutableArray<ITypeSymbol> runtimeTypes)
     {
-        // Find all public constructors where first N params match the runtime types
-        var candidates = viewModel.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).Where(c => c.Parameters.Length >= runtimeTypes.Length)
+        var candidates = viewModel.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public)
+                                  .Where(c => c.Parameters.Length >= runtimeTypes.Length)
                                   .Where(c => ParameterPrefixMatches(c, runtimeTypes)).ToArray();
 
         if (candidates.Length == 0)
             return default(ImmutableArray<IParameterSymbol>);
 
-        // Prefer constructor marked with [InjectionConstructor]
         var preferred = candidates.FirstOrDefault(c => c.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == InjectionConstructorAttribute));
-
         var chosen = preferred ?? (candidates.Length == 1 ? candidates[0] : null);
         if (chosen is null)
             return default(ImmutableArray<IParameterSymbol>);
 
-        // Return the injected parameters (those after the runtime prefix)
         return chosen.Parameters.Skip(runtimeTypes.Length).ToImmutableArray();
     }
 
-    /// <summary>
-    /// Checks if the first N parameters of the constructor match the runtime types.
-    /// </summary>
     private static bool ParameterPrefixMatches(IMethodSymbol ctor, ImmutableArray<ITypeSymbol> runtimeTypes)
     {
         for (var i = 0; i < runtimeTypes.Length; i++)
@@ -119,18 +116,12 @@ internal sealed class ViewModelFactoryInfo
         return true;
     }
 
-    /// <summary>
-    /// Formats a type symbol for code generation.
-    /// </summary>
     private static string FormatType(ITypeSymbol type)
     {
         var fullyQualified = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-
-        // Keep global:: prefix for System types
         if (fullyQualified.StartsWith("global::System"))
             return fullyQualified;
 
-        // Strip global:: prefix for custom types
         const string globalPrefix = "global::";
         return fullyQualified.StartsWith(globalPrefix) ? fullyQualified.Substring(globalPrefix.Length) : fullyQualified;
     }
@@ -146,18 +137,15 @@ internal sealed class ViewModelFactoryInfo
         if (!method.IsStatic || !method.IsPartialDefinition)
             return false;
 
-        // Check parameter count matches
         if (method.Parameters.Length != InjectedParams.Length)
             return false;
 
-        // Check each parameter type matches
         for (var i = 0; i < InjectedParams.Length; i++)
         {
             if (!SymbolEqualityComparer.Default.Equals(method.Parameters[i].Type, InjectedParams[i].Type))
                 return false;
         }
 
-        // Check return type is the correct Func type
         if (!SymbolEqualityComparer.Default.Equals(method.ReturnType, FuncType))
             return false;
 

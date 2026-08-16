@@ -6,7 +6,7 @@
     </Exec>
   </Target>
   <PropertyGroup>
-    <MinVerMinimumMajorMinor>1.0</MinVerMinimumMajorMinor>
+    <MinVerMinimumMajorMinor>1.2</MinVerMinimumMajorMinor>
     <MinVerDefaultPreReleaseIdentifiers>dev</MinVerDefaultPreReleaseIdentifiers>
     <MinVerBuildMetadata Condition=" '$(Configuration)' == 'Debug' ">$(GitSHA)</MinVerBuildMetadata>
     <MinVerVerbosity>normal</MinVerVerbosity>
@@ -52,14 +52,16 @@
   <!--<PropertyGroup Condition="'$(Configuration)' == 'Release'">-->
   <PropertyGroup>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <GeneratePackageOnBuild Condition="'$(IsPackable)' != 'false'">true</GeneratePackageOnBuild>
+
     <!--<IncludeSymbols>true</IncludeSymbols>
     	<SymbolPackageFormat>snupkg</SymbolPackageFormat>-->
-    <PackageOutputPath>$(SolutionDir)\Build\$(Configuration)\Packages\</PackageOutputPath>
+    <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)'))</RepoRoot>
+    <PackageOutputPath>$(RepoRoot)Build\$(Configuration)\Packages\</PackageOutputPath>
   </PropertyGroup>
   <!-- NuGet Assets -->
   <ItemGroup>
-    <None Include="$(SolutionDir)\Icon.png" Pack="true" Visible="false" PackagePath="" />
-    <None Include="$(SolutionDir)\README.pkg.md" Pack="true" Visible="false" PackagePath="README.md" />
+    <None Include="$(RepoRoot)Icon.png" Pack="true" Visible="false" PackagePath="" Condition="Exists('$(RepoRoot)Icon.png')" />
+    <None Include="$(RepoRoot)README.pkg.md" Pack="true" Visible="false" PackagePath="README.md" Condition="Exists('$(RepoRoot)README.pkg.md')" />
   </ItemGroup>
 </Project>

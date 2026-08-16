@@ -58,6 +58,11 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
 
         var injectedSignature = properties.TryGetValue("injectedSignature", out var sig) ? sig ?? "" : "";
 
+        var factoryFormat = FactoryNaming.GetFormat(context.Document.Project.AnalyzerOptions);
+        var factoryName = properties.TryGetValue("factoryName", out var fn) && !String.IsNullOrWhiteSpace(fn)
+                              ? fn!
+                              : FactoryNaming.CreateFactoryName(viewModelShort, factoryFormat);
+
         // Check what's missing
         var hasAttribute = properties.TryGetValue("hasAttribute", out var ha) && ha == "True";
         var hasStub = properties.TryGetValue("hasStub", out var hs) && hs == "True";
@@ -66,7 +71,7 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
         foreach (var lifetime in new[] { "Transient", "Scoped", "Singleton" })
         {
             var action = CodeAction.Create($"Add {lifetime} ViewModel registration",
-                                           ct => InsertViewModelRegistrationAsync(context.Document, diagnostic.Location, funcType, viewModelFull!, viewModelShort,
+                                           ct => InsertViewModelRegistrationAsync(context.Document, diagnostic.Location, funcType, viewModelFull!, viewModelShort, factoryName,
                                                                                   injectedSignature, lifetime, hasAttribute, hasStub, ct), $"Add{lifetime}ViewModelRegistration");
             context.RegisterCodeFix(action, diagnostic);
         }
@@ -77,7 +82,7 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
     /// Only adds what's missing based on hasAttribute and hasStub flags.
     /// </summary>
     private static async Task<Document> InsertViewModelRegistrationAsync(Document document, Location diagLocation, string funcType, string viewModelFull, string viewModelShort,
-                                                                         string injectedSignature, string lifetime, bool hasAttribute, bool hasStub,
+                                                                         string factoryName, string injectedSignature, string lifetime, bool hasAttribute, bool hasStub,
                                                                          CancellationToken cancellationToken)
     {
         var root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
@@ -96,7 +101,7 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
             var viewModelAttr = SyntaxFactory.Attribute(genericName,
                                                         SyntaxFactory.AttributeArgumentList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.AttributeArgument(SyntaxFactory
                                                                                                     .NameEquals("Factory"), null,
-                                                                                                SyntaxFactory.ParseExpression($"nameof(Create{viewModelShort})")))));
+                                                                                                SyntaxFactory.ParseExpression($"nameof({factoryName})")))));
 
             var inferredViewName = InferViewNameFromViewModel(viewModelShort);
             var (viewList, viewAttr, viewIdx) = FindMatchingViewAttribute(updatedContainer, inferredViewName)
@@ -118,7 +123,7 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
         // Add partial method stub if missing
         if (!hasStub)
         {
-            var partialMethodStub = GeneratePartialMethodStub(funcType, viewModelShort, injectedSignature);
+            var partialMethodStub = GeneratePartialMethodStub(funcType, factoryName, injectedSignature);
             if (partialMethodStub is not null)
                 updatedContainer = updatedContainer.AddMembers(partialMethodStub);
         }
@@ -138,7 +143,10 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
     /// </summary>
     private static bool ShouldSort(AnalyzerOptions options)
     {
-        if (options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue("build_property.JabViewModelFactoryFix_SortAttributes", out var v))
+        var global = options.AnalyzerConfigOptionsProvider.GlobalOptions;
+        // Prefer dotted MSBuild name; also accept legacy undotted key
+        if (global.TryGetValue("build_property.Jab.ViewModelFactoryFix_SortAttributes", out var v)
+            || global.TryGetValue("build_property.JabViewModelFactoryFix_SortAttributes", out v))
             return !String.Equals(v, "false", StringComparison.OrdinalIgnoreCase);
 
         return true; // default ON
@@ -342,7 +350,7 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
     /// Generates a partial method stub declaration for the ViewModel factory.
     /// Uses the pre-computed injected signature from the analyzer.
     /// </summary>
-    private static MethodDeclarationSyntax? GeneratePartialMethodStub(string funcType, string viewModelShort, string injectedSignature)
+    private static MethodDeclarationSyntax? GeneratePartialMethodStub(string funcType, string factoryName, string injectedSignature)
     {
         // Parse the injected signature into parameters
         var parameters = new List<ParameterSyntax>();
@@ -370,7 +378,7 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
 
         var returnType = SyntaxFactory.ParseTypeName(funcType);
 
-        var method = SyntaxFactory.MethodDeclaration(returnType, $"Create{viewModelShort}")
+        var method = SyntaxFactory.MethodDeclaration(returnType, factoryName)
                                   .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword), SyntaxFactory.Token(SyntaxKind.StaticKeyword),
                                                                          SyntaxFactory.Token(SyntaxKind.PartialKeyword)))
                                   .WithParameterList(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(parameters)))

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Composition;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,10 +14,14 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Jab.ViewModelFactory;
 
 /// <summary>
-/// Code fix provider for JVMF001 that adds a view registration to the nearest
-/// service provider or module (in terms of folder proximity).
-/// Also adds the ViewModel registration and partial method stub in one action.
+/// Code fix provider for JVMF001 that adds a view registration to the preferred
+/// service provider or module.
 /// </summary>
+/// <remarks>
+/// Host selection uses <see cref="ProviderSelection"/>:
+/// <c>[ViewModelFactoryTarget]</c>, then the configured name hint, then folder proximity.
+/// Also adds the ViewModel <c>Func</c> registration and partial method stub when resolvable.
+/// </remarks>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AddViewRegistrationFixProvider))]
 [Shared]
 public sealed class AddViewRegistrationFixProvider : CodeFixProvider
@@ -30,7 +33,7 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
 
     /// <summary>
-    /// Registers code fixes for JVMF001 by finding the nearest service provider/module
+    /// Registers code fixes for JVMF001 by finding the preferred service provider/module
     /// and offering to add a Transient registration for the unregistered view,
     /// along with the ViewModel registration and partial method stub.
     /// </summary>
@@ -58,33 +61,36 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
             return;
 
         // Find the ViewModel info from the view's constructor
-        var viewModelInfo = GetViewModelInfoFromView(viewClassDecl, semanticModel);
+        var factoryFormat = FactoryNaming.GetFormat(document.Project.AnalyzerOptions);
+        var viewModelInfo = GetViewModelInfoFromView(viewClassDecl, semanticModel, factoryFormat);
 
-        // Find the nearest service provider/module in the solution.
-        var nearestProvider = await FindNearestProviderAsync(document.Project.Solution, document.FilePath, context.CancellationToken).ConfigureAwait(false);
-        if (nearestProvider is null)
+        // Preferred provider: [ViewModelFactoryTarget] > name hint > folder proximity
+        var nameHint = ProviderSelection.GetPreferredProviderNameHint(document.Project.AnalyzerOptions);
+        var providers = await ProviderSelection.CollectProvidersAsync(document.Project.Solution, nameHint, context.CancellationToken).ConfigureAwait(false);
+        var preferred = ProviderSelection.SelectPreferred(providers, document.FilePath);
+        if (preferred is null)
             return;
 
         var viewFullName = viewSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat.WithGlobalNamespaceStyle(SymbolDisplayGlobalNamespaceStyle.Omitted));
         var viewShortName = viewSymbol.Name;
-        var providerDisplayName = Path.GetFileName(nearestProvider.Value.Document.FilePath) ?? nearestProvider.Value.ClassName;
+        var providerDisplayName = preferred.DisplayName;
 
         // Offer Transient as default, but also Scoped and Singleton options.
         foreach (var lifetime in new[] { "Transient", "Scoped", "Singleton" })
         {
             var title = viewModelInfo is not null ? $"Register view + ViewModel as {lifetime} in {providerDisplayName}" : $"Register view as {lifetime} in {providerDisplayName}";
 
-            var action = CodeAction.Create(title, ct => AddViewRegistrationAsync(nearestProvider.Value.Document, nearestProvider.Value.ClassName, viewFullName, viewShortName, viewModelInfo,
-                                                                                 lifetime, ct), $"AddView{lifetime}Registration_{viewFullName}");
+            var action = CodeAction.Create(title, ct => AddViewRegistrationAsync(preferred.Document, preferred.ClassName, viewFullName, viewShortName, viewModelInfo, lifetime, ct),
+                                           $"AddView{lifetime}Registration_{viewFullName}");
 
             context.RegisterCodeFix(action, diagnostic);
         }
     }
 
     /// <summary>
-    /// Extracts ViewModel information from the view's constructor Func parameter.
+    /// Extracts ViewModel information from the view's constructor factory-delegate parameter.
     /// </summary>
-    private static ViewModelRegistrationInfo? GetViewModelInfoFromView(ClassDeclarationSyntax viewClassDecl, SemanticModel semanticModel)
+    private static ViewModelRegistrationInfo? GetViewModelInfoFromView(ClassDeclarationSyntax viewClassDecl, SemanticModel semanticModel, string factoryFormat)
     {
         foreach (var ctor in viewClassDecl.Members.OfType<ConstructorDeclarationSyntax>())
         {
@@ -97,121 +103,24 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
                 if (typeInfo.Type is not INamedTypeSymbol namedType)
                     continue;
 
-                var originalDef = namedType.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                if (!originalDef.StartsWith("global::System.Func"))
+                if (!DelegateTypeHelper.IsFactoryDelegateType(namedType))
                     continue;
 
-                if (namedType.TypeArguments.Length < 1)
+                if (!DelegateTypeHelper.TryGetDelegateShape(namedType, out _, out var returnType))
                     continue;
 
-                // Last type argument is the ViewModel
-                var viewModel = namedType.TypeArguments[namedType.TypeArguments.Length - 1] as INamedTypeSymbol;
-                if (viewModel is null)
+                if (returnType is not INamedTypeSymbol viewModel)
                     continue;
 
-                // Build factory info
-                var factoryInfo = ViewModelFactoryInfo.Create(viewModel, namedType);
+                var factoryInfo = ViewModelFactoryInfo.Create(viewModel, namedType, factoryFormat);
                 if (factoryInfo is null)
                     continue;
 
-                return new ViewModelRegistrationInfo(viewModel.Name, factoryInfo.FuncTypeDisplay, factoryInfo.InjectedSignature);
+                return new ViewModelRegistrationInfo(viewModel.Name, factoryInfo.FuncTypeDisplay, factoryInfo.InjectedSignature, factoryInfo.FactoryName);
             }
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// Finds the nearest service provider or module document by folder proximity to the given file path.
-    /// </summary>
-    private static async Task<(Document Document, string ClassName)?> FindNearestProviderAsync(Solution solution, string? sourceFilePath, CancellationToken cancellationToken)
-    {
-        if (String.IsNullOrEmpty(sourceFilePath))
-            return null;
-
-        var candidates = new List<(Document Document, string ClassName, string FilePath)>();
-
-        // Scan all documents in the solution for service providers/modules.
-        foreach (var project in solution.Projects)
-        {
-            foreach (var doc in project.Documents)
-            {
-                if (doc.FilePath is null)
-                    continue;
-
-                var root = await doc.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-                if (root is null)
-                    continue;
-
-                var semanticModel = await doc.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
-                if (semanticModel is null)
-                    continue;
-
-                foreach (var classDecl in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
-                {
-                    var symbol = semanticModel.GetDeclaredSymbol(classDecl, cancellationToken);
-                    if (symbol is null)
-                        continue;
-
-                    if (HasServiceProviderAttribute(symbol))
-                        candidates.Add((doc, classDecl.Identifier.Text, doc.FilePath));
-                }
-            }
-        }
-
-        if (candidates.Count == 0)
-            return null;
-
-        // Find the nearest provider by folder proximity.
-        var sourceDir = Path.GetDirectoryName(sourceFilePath) ?? "";
-        var ranked = candidates.Select(c => (c.Document, c.ClassName, Distance: ComputeFolderDistance(sourceDir, Path.GetDirectoryName(c.FilePath) ?? ""))).OrderBy(x => x.Distance)
-                               .ThenBy(x => x.ClassName) // Stable sort by name if same distance
-                               .First();
-
-        return (ranked.Document, ranked.ClassName);
-    }
-
-    /// <summary>
-    /// Checks if the type has [ServiceProvider] or [ServiceProviderModule] attribute.
-    /// </summary>
-    private static bool HasServiceProviderAttribute(INamedTypeSymbol symbol)
-    {
-        return symbol.GetAttributes().Any(a =>
-        {
-            var name = a.AttributeClass?.ToDisplayString();
-
-            return name == "Jab.ServiceProviderAttribute" || name == "Jab.ServiceProviderModuleAttribute";
-        });
-    }
-
-    /// <summary>
-    /// Computes a folder distance metric. Lower values mean closer folders.
-    /// Same folder = 0, parent/child = 1, sibling = 2, etc.
-    /// </summary>
-    private static int ComputeFolderDistance(string sourceDir, string targetDir)
-    {
-        if (String.Equals(sourceDir, targetDir, StringComparison.OrdinalIgnoreCase))
-            return 0;
-
-        var sourceParts = sourceDir.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var targetParts = targetDir.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-        // Find common prefix length
-        var commonLength = 0;
-        var minLen = Math.Min(sourceParts.Length, targetParts.Length);
-        for (var i = 0; i < minLen; i++)
-        {
-            if (String.Equals(sourceParts[i], targetParts[i], StringComparison.OrdinalIgnoreCase))
-                commonLength++;
-            else
-                break;
-        }
-
-        // Distance = steps up from source + steps down to target
-        var stepsUp = sourceParts.Length - commonLength;
-        var stepsDown = targetParts.Length - commonLength;
-
-        return stepsUp + stepsDown;
     }
 
     /// <summary>
@@ -247,13 +156,12 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
 
         if (viewModelInfo is not null)
         {
-            // Build the ViewModel attribute: [Lifetime<Func<ViewModel>>(Factory = nameof(CreateViewModel))]
+            // Build the ViewModel attribute: [Lifetime<Func<ViewModel>>(Factory = nameof(...))]
             var viewModelAttr =
                 SyntaxFactory.Attribute(SyntaxFactory.GenericName(SyntaxFactory.Identifier(lifetime), SyntaxFactory.TypeArgumentList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.ParseTypeName(viewModelInfo.FuncType)))),
                                         SyntaxFactory.AttributeArgumentList(SyntaxFactory
                                                                                 .SingletonSeparatedList(SyntaxFactory.AttributeArgument(SyntaxFactory.NameEquals("Factory"), null,
-                                                                                                            SyntaxFactory.ParseExpression($"nameof(Create{viewModelInfo
-                                                                                                                .ViewModelShortName})")))));
+                                                                                                            SyntaxFactory.ParseExpression($"nameof({viewModelInfo.FactoryName})")))));
 
             // Combine view and viewModel attributes in same list: [Transient<View>, Transient<Func<ViewModel>>(Factory = ...)]
             viewAttrList = SyntaxFactory.AttributeList(SyntaxFactory.SeparatedList(new[] { viewAttr, viewModelAttr }));
@@ -327,7 +235,7 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
             }
         }
 
-        return SyntaxFactory.MethodDeclaration(SyntaxFactory.ParseTypeName(info.FuncType), $"Create{info.ViewModelShortName}")
+        return SyntaxFactory.MethodDeclaration(SyntaxFactory.ParseTypeName(info.FuncType), info.FactoryName)
                             .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword), SyntaxFactory.Token(SyntaxKind.StaticKeyword),
                                                                    SyntaxFactory.Token(SyntaxKind.PartialKeyword)))
                             .WithParameterList(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(parameters)))
@@ -377,12 +285,15 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
     /// </summary>
     private sealed class ViewModelRegistrationInfo
     {
-        public ViewModelRegistrationInfo(string viewModelShortName, string funcType, string injectedSignature)
+        public ViewModelRegistrationInfo(string viewModelShortName, string funcType, string injectedSignature, string factoryName)
         {
             ViewModelShortName = viewModelShortName;
             FuncType = funcType;
             InjectedSignature = injectedSignature;
+            FactoryName = factoryName;
         }
+
+        public string FactoryName { get; }
 
         public string FuncType { get; }
 

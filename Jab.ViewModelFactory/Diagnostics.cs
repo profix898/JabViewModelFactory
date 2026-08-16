@@ -12,11 +12,13 @@ namespace Jab.ViewModelFactory;
 ///   <item><description>JVMF002 - Missing ViewModel registration for a view</description></item>
 ///   <item><description>JVMF003 - No matching ViewModel constructor</description></item>
 ///   <item><description>JVMF004 - Ambiguous ViewModel constructors</description></item>
+///   <item><description>JVMF005 - View/ViewModel registrations on a non-preferred provider</description></item>
+///   <item><description>JVMF006 - View and ViewModel factory lifetime mismatch</description></item>
 /// </list>
+/// Severities can be overridden via <c>.editorconfig</c> (e.g. <c>dotnet_diagnostic.JVMF005.severity = none</c>).
 /// </remarks>
 public static class Diagnostics
 {
-    // Category used for all diagnostics in this analyzer
     private const string Category = "JabViewModelFactory";
 
     /// <summary>View/ViewModel not registered in any container/module.</summary>
@@ -31,8 +33,14 @@ public static class Diagnostics
     /// <summary>Multiple ViewModel constructors match the runtime parameter prefix.</summary>
     public const string JVMF004 = nameof(JVMF004);
 
+    /// <summary>VMF registrations live on a non-preferred provider when a preferred host exists.</summary>
+    public const string JVMF005 = nameof(JVMF005);
+
+    /// <summary>View and corresponding Func factory use different Jab lifetimes.</summary>
+    public const string JVMF006 = nameof(JVMF006);
+
     /// <summary>
-    /// Reported when a view with a <c>Func&lt;..., ViewModel&gt;</c> constructor parameter
+    /// Reported when a view with a factory-delegate constructor parameter
     /// isn't registered in any <c>[ServiceProvider]</c> or <c>[ServiceProviderModule]</c>.
     /// </summary>
     public static readonly DiagnosticDescriptor NotRegisteredAnywhere = new(JVMF001, "View/ViewModel not registered in any Jab provider/module",
@@ -41,25 +49,43 @@ public static class Diagnostics
 
     /// <summary>
     /// Reported when a provider/module has a view registered but is missing
-    /// the corresponding <c>Func&lt;..., ViewModel&gt;</c> registration with a Factory.
+    /// the corresponding factory-delegate registration with a Factory.
     /// </summary>
     public static readonly DiagnosticDescriptor MissingViewModelRegistration = new(JVMF002, "Missing Jab ViewModel registration",
-                                                                                   "Add [Transient<Func<{0}>>(Factory = nameof(Create{1}))] below the view registration", Category,
-                                                                                   DiagnosticSeverity.Error, true);
+                                                                                   "Register Func factory for '{0}' with Factory = nameof(Create{1}) (and add the partial stub if missing)",
+                                                                                   Category, DiagnosticSeverity.Error, true);
 
     /// <summary>
     /// Reported when a ViewModel has no public constructor whose first N parameters
-    /// match the runtime types from the <c>Func&lt;T1, ..., TN, ViewModel&gt;</c> signature.
+    /// match the runtime types from the factory delegate signature.
     /// </summary>
     public static readonly DiagnosticDescriptor NoMatchingCtor = new(JVMF003, "No matching ViewModel constructor",
                                                                      "No public constructor on '{0}' matches the runtime parameter prefix of length {1}", Category,
-                                                                     DiagnosticSeverity.Error, true);
+                                                                     DiagnosticSeverity.Error, true, customTags: WellKnownDiagnosticTags.CompilationEnd);
 
     /// <summary>
     /// Reported when multiple ViewModel constructors match the runtime prefix.
-    /// Use <see cref="InjectionConstructorAttribute" /> to disambiguate.
+    /// Use <c>[InjectionConstructor]</c> to disambiguate.
     /// </summary>
     public static readonly DiagnosticDescriptor AmbiguousCtors = new(JVMF004, "Multiple matching ViewModel constructors",
                                                                      "Multiple constructors on '{0}' match the runtime parameter prefix. Mark one with [InjectionConstructor].",
-                                                                     Category, DiagnosticSeverity.Error, true);
+                                                                     Category, DiagnosticSeverity.Error, true, customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    /// <summary>
+    /// Reported when view/ViewModel factory registrations are on a provider that is not the preferred
+    /// VMF host while another preferred host exists.
+    /// </summary>
+    public static readonly DiagnosticDescriptor RegistrationsOnNonPreferredProvider = new(JVMF005,
+                                                                                          "ViewModelFactory registrations on non-preferred provider",
+                                                                                          "Move view/ViewModel factory registrations from '{0}' to preferred provider '{1}'",
+                                                                                          Category, DiagnosticSeverity.Info, true,
+                                                                                          customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    /// <summary>
+    /// Reported when a view and its corresponding factory-delegate registration use different lifetimes
+    /// (e.g. Transient view with Singleton Func factory).
+    /// </summary>
+    public static readonly DiagnosticDescriptor LifetimeMismatch = new(JVMF006, "View and ViewModel factory lifetime mismatch",
+                                                                       "View '{0}' is registered as {1} but its factory is registered as {2}; prefer matching lifetimes",
+                                                                       Category, DiagnosticSeverity.Warning, true);
 }
