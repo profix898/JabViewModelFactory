@@ -1,7 +1,11 @@
 # Jab.ViewModelFactory
 
-**Jab.ViewModelFactory** provides source generator + analyzers + code fixes that make **View-first MVVM** easy and reflection-free with [**Jab**](https://github.com/pakrym/jab) compile-time DI generator.
+Source generator, analyzers, and code fixes for reflection-free View-first MVVM with [Jab](https://github.com/pakrym/jab).
 
-Views take `Func<..., TViewModel>`; the generator emits factories; analyzers/code fixes keep Jab registrations in sync.
+Views request `Func<..., TViewModel>` (or a custom delegate); VMF generates the factory and validates the Jab registrations at build time. Use partial **class** hosts for the simple model or partial **interface** modules for feature-oriented solutions.
 
-See the [project README](https://github.com/propm898/Jab.ViewModelFactory) for quickstart and [DESIGN.md](https://github.com/propm898/Jab.ViewModelFactory/blob/main/DESIGN.md) for design details.
+Install Jab separately: `dotnet add package Jab --version 0.12.0`.
+
+Interface modules require C# 11+ and a runtime with default interface members. Class hosts support C# 9+.
+
+[README](https://github.com/profix898/Jab.ViewModelFactory) · [DESIGN](https://github.com/profix898/Jab.ViewModelFactory/blob/main/DESIGN.md)

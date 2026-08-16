@@ -1,5 +1,6 @@
 using System;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Jab.ViewModelFactory;
@@ -56,7 +57,11 @@ internal static class FactoryNaming
         if (name.IndexOf(' ') >= 0)
             name = name.Replace(" ", "");
 
-        return String.IsNullOrEmpty(name) ? $"Create{viewModelShortName}" : name;
+        var fallback = $"Create{viewModelShortName}";
+        if (String.IsNullOrEmpty(name) || !SyntaxFacts.IsValidIdentifier(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None)
+            return fallback;
+
+        return name;
     }
 
     /// <summary>

@@ -15,8 +15,8 @@ using Microsoft.CodeAnalysis.Formatting;
 namespace Jab.ViewModelFactory;
 
 /// <summary>
-/// Code fix for JVMF005 that moves VMF view/ViewModel factory registrations and
-/// partial factory stubs from a non-preferred provider to the preferred host.
+/// Code fix for JVMF005 that moves VMF view/ViewModel factory registrations
+/// (and class-host partial stubs) from a non-preferred host to the preferred class or interface module.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(MoveRegistrationsToPreferredProviderFixProvider))]
 [Shared]
@@ -26,7 +26,7 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
     public override ImmutableArray<string> FixableDiagnosticIds => [Diagnostics.JVMF005];
 
     /// <inheritdoc />
-    public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
+    public override FixAllProvider? GetFixAllProvider() => null;
 
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
@@ -38,8 +38,8 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
 
         var diagnostic = context.Diagnostics.First();
         var node = root.FindNode(diagnostic.Location.SourceSpan);
-        var sourceClass = node.FirstAncestorOrSelf<ClassDeclarationSyntax>();
-        if (sourceClass is null)
+        var sourceType = node.FirstAncestorOrSelf<TypeDeclarationSyntax>();
+        if (sourceType is null || sourceType is not (ClassDeclarationSyntax or InterfaceDeclarationSyntax))
             return;
 
         var preferredShort = diagnostic.Properties.TryGetValue("preferredProviderShort", out var ps) ? ps : null;
@@ -57,15 +57,11 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
                             : viewNamesRaw!.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
 
         context.RegisterCodeFix(CodeAction.Create(title,
-                                                  ct => MoveAsync(document, sourceClass.Identifier.Text, preferredShort, preferredFull, viewNames, ct),
+                                                  ct => MoveAsync(document, sourceType.Identifier.Text, preferredShort, preferredFull, viewNames, ct),
                                                   "MoveRegistrationsToPreferredProvider"), diagnostic);
     }
 
-    /// <summary>
-    /// Moves VMF lifetime attributes and factory stubs from <paramref name="sourceClassName" />
-    /// to the preferred provider identified by the diagnostic properties.
-    /// </summary>
-    private static async Task<Solution> MoveAsync(Document sourceDocument, string sourceClassName, string? preferredShort, string? preferredFull,
+    private static async Task<Solution> MoveAsync(Document sourceDocument, string sourceTypeName, string? preferredShort, string? preferredFull,
                                                   string[] viewNames, CancellationToken cancellationToken)
     {
         var solution = sourceDocument.Project.Solution;
@@ -73,51 +69,59 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
         var factoryFormat = FactoryNaming.GetFormat(sourceDocument.Project.AnalyzerOptions);
         var providers = await ProviderSelection.CollectProvidersAsync(solution, nameHint, cancellationToken).ConfigureAwait(false);
 
-        var sourceInfo = providers.FirstOrDefault(p => p.Document.Id == sourceDocument.Id && p.ClassName == sourceClassName)
-                         ?? providers.FirstOrDefault(p => p.ClassName == sourceClassName);
+        var sourceInfo = providers.FirstOrDefault(p => p.Document.Id == sourceDocument.Id && p.ClassName == sourceTypeName)
+                         ?? providers.FirstOrDefault(p => p.ClassName == sourceTypeName);
         if (sourceInfo is null)
             return solution;
 
-        var preferredInfo = providers.FirstOrDefault(p =>
-                                (!String.IsNullOrEmpty(preferredFull) && p.MetadataName == preferredFull)
-                                || (!String.IsNullOrEmpty(preferredShort) && p.ClassName == preferredShort))
-                            ?? ProviderSelection.SelectPreferred(providers, sourceDocument.FilePath);
+        var preferredInfo = !String.IsNullOrEmpty(preferredFull)
+                                ? providers.FirstOrDefault(p => p.MetadataName == preferredFull)
+                                : null;
+        preferredInfo ??= !String.IsNullOrEmpty(preferredShort)
+                              ? providers.FirstOrDefault(p => p.ClassName == preferredShort)
+                              : null;
+        preferredInfo ??= ProviderSelection.SelectPreferred(providers, sourceDocument.FilePath, sourceDocument.Project.Id);
 
-        if (preferredInfo is null || (preferredInfo.Document.Id == sourceInfo.Document.Id && preferredInfo.ClassName == sourceInfo.ClassName))
+        if (preferredInfo is null || !preferredInfo.IsEligibleHost
+                                  || (preferredInfo.Document.Id == sourceInfo.Document.Id && preferredInfo.ClassName == sourceInfo.ClassName))
             return solution;
 
-        // Parse source provider
         var sourceRoot = await sourceInfo.Document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         if (sourceRoot is null)
             return solution;
 
-        var sourceDecl = sourceRoot.DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault(c => c.Identifier.Text == sourceInfo.ClassName);
+        var sourceDecl = FindTypeDeclaration(sourceRoot, sourceInfo.ClassName);
         if (sourceDecl is null)
             return solution;
 
-        // Identify VMF-related registrations and stubs to move (semantic view list from diagnostic)
-        var movePlan = BuildMovePlan(sourceDecl, viewNames, factoryFormat);
-        if (movePlan.OriginalAttributes.Count == 0 && movePlan.OriginalStubs.Count == 0)
-            return solution;
-
-        // Remove from source
-        var newSourceDecl = RemoveMovedMembers(sourceDecl, movePlan);
-        solution = solution.WithDocumentSyntaxRoot(sourceInfo.Document.Id, sourceRoot.ReplaceNode(sourceDecl, newSourceDecl));
-
-        // Refresh preferred document (may be same project, different doc)
         var preferredDoc = solution.GetDocument(preferredInfo.Document.Id) ?? preferredInfo.Document;
         var preferredRoot = await preferredDoc.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         if (preferredRoot is null)
             return solution;
 
-        var preferredDecl = preferredRoot.DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault(c => c.Identifier.Text == preferredInfo.ClassName);
+        var preferredDecl = FindTypeDeclaration(preferredRoot, preferredInfo.ClassName);
         if (preferredDecl is null)
             return solution;
 
-        var newPreferredDecl = AddMovedMembers(preferredDecl, movePlan);
+        var movePlan = BuildMovePlan(sourceDecl, viewNames, factoryFormat);
+        if (movePlan.OriginalAttributes.Count == 0 && movePlan.OriginalStubs.Count == 0)
+            return solution;
+
+        var newSourceDecl = RemoveMovedMembers(sourceDecl, movePlan);
+        solution = solution.WithDocumentSyntaxRoot(sourceInfo.Document.Id, sourceRoot.ReplaceNode(sourceDecl, newSourceDecl));
+
+        preferredDoc = solution.GetDocument(preferredInfo.Document.Id) ?? preferredInfo.Document;
+        preferredRoot = await preferredDoc.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+        if (preferredRoot is null)
+            return solution;
+
+        preferredDecl = FindTypeDeclaration(preferredRoot, preferredInfo.ClassName);
+        if (preferredDecl is null)
+            return solution;
+
+        var newPreferredDecl = AddMovedMembers(preferredDecl, movePlan, preferredInfo.IsInterface);
         preferredRoot = preferredRoot.ReplaceNode(preferredDecl, newPreferredDecl);
 
-        // Ensure usings for moved type names (best-effort: namespaces from fully-qualified attrs)
         if (preferredRoot is CompilationUnitSyntax cu)
         {
             foreach (var ns in movePlan.NamespacesToImport)
@@ -137,21 +141,22 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
         return solution;
     }
 
-    /// <summary>
-    /// Collects lifetime attributes and partial factory stubs for known VMF views.
-    /// </summary>
-    /// <param name="sourceDecl">Source provider class.</param>
-    /// <param name="viewNames">Fully-qualified view type names from JVMF005 diagnostic properties.</param>
-    /// <param name="factoryFormat">Configured factory name format.</param>
-    private static MovePlan BuildMovePlan(ClassDeclarationSyntax sourceDecl, string[] viewNames, string factoryFormat)
+    private static TypeDeclarationSyntax? FindTypeDeclaration(SyntaxNode root, string typeName)
+    {
+        return root.DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault(c => c.Identifier.Text == typeName)
+               ?? (TypeDeclarationSyntax?) root.DescendantNodes().OfType<InterfaceDeclarationSyntax>().FirstOrDefault(c => c.Identifier.Text == typeName);
+    }
+
+    private static MovePlan BuildMovePlan(TypeDeclarationSyntax sourceDecl, string[] viewNames, string factoryFormat)
     {
         var plan = new MovePlan();
 
-        // Short names and full names for matching attribute type args
+        if (viewNames.Length == 0)
+            return plan;
+
         var viewShortNames = new HashSet<string>(viewNames.Select(n => n.Split('.').Last()), StringComparer.Ordinal);
         var viewFullNames = new HashSet<string>(viewNames, StringComparer.Ordinal);
 
-        // Expected factory method names from View -> ViewModel convention + format
         var expectedFactoryNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var shortView in viewShortNames)
         {
@@ -160,8 +165,11 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
                 expectedFactoryNames.Add(FactoryNaming.CreateFactoryName(vm, factoryFormat));
         }
 
+        // Class partial stubs and any static Create* methods on interfaces
         var factoryStubs = sourceDecl.Members.OfType<MethodDeclarationSyntax>()
-                                     .Where(m => m.Modifiers.Any(SyntaxKind.PartialKeyword) && m.Modifiers.Any(SyntaxKind.StaticKeyword)).ToList();
+                                     .Where(m => m.Modifiers.Any(SyntaxKind.StaticKeyword)
+                                                 && (m.Modifiers.Any(SyntaxKind.PartialKeyword)
+                                                     || sourceDecl is InterfaceDeclarationSyntax)).ToList();
 
         foreach (var list in sourceDecl.AttributeLists)
         {
@@ -173,22 +181,18 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
 
                 if (HasFactory(attr))
                 {
-                    // Move factory registration if it references an expected factory name, or Func return type matches a view's VM
                     var factoryName = GetFactoryName(attr);
                     var typeName = GetGenericTypeName(attr) ?? "";
                     var matchesFactory = factoryName is not null && expectedFactoryNames.Contains(factoryName);
+                    var factoryViewModel = ExtractLastTypeArg(typeName)?.Split('.').Last();
                     var matchesVm = viewShortNames.Any(v =>
                     {
                         var vm = InferViewModelNameFromView(v);
-                        return vm is not null && typeName.Contains(vm);
+                        return vm is not null && factoryViewModel == vm;
                     });
 
                     if (!matchesFactory && !matchesVm && viewNames.Length > 0)
-                        continue; // semantic filter: skip unrelated Factory attrs when we know the view set
-                    if (!matchesFactory && !matchesVm && viewNames.Length == 0)
-                    {
-                        // Fallback when diagnostic has no view list
-                    }
+                        continue;
 
                     plan.OriginalAttributes.Add(attr);
                     CollectNamespacesFromAttr(attr, plan);
@@ -206,16 +210,15 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
                     continue;
 
                 var shortName = regTypeName.Split('.').Last();
-                var isVmfView = viewShortNames.Contains(shortName) || viewFullNames.Contains(regTypeName)
-                                || (viewNames.Length == 0 && shortName.EndsWith("View", StringComparison.Ordinal));
+                var isVmfView = viewShortNames.Contains(shortName) || viewFullNames.Contains(regTypeName);
                 if (!isVmfView)
                     continue;
 
                 plan.OriginalAttributes.Add(attr);
                 CollectNamespacesFromAttr(attr, plan);
 
-                // Paired Factory attr in same list
-                if (i + 1 < list.Attributes.Count && HasFactory(list.Attributes[i + 1]))
+                if (i + 1 < list.Attributes.Count && HasFactory(list.Attributes[i + 1])
+                    && MatchesFactoryAttribute(list.Attributes[i + 1], expectedFactoryNames, viewShortNames))
                 {
                     var next = list.Attributes[i + 1];
                     plan.OriginalAttributes.Add(next);
@@ -246,10 +249,10 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
         return plan;
     }
 
-    private static ClassDeclarationSyntax RemoveMovedMembers(ClassDeclarationSyntax sourceDecl, MovePlan plan)
+    private static TypeDeclarationSyntax RemoveMovedMembers(TypeDeclarationSyntax sourceDecl, MovePlan plan)
     {
         var removeSet = new HashSet<AttributeSyntax>(plan.OriginalAttributes);
-        var stubNames = new HashSet<string>(plan.OriginalStubs.Select(s => s.Identifier.Text), StringComparer.Ordinal);
+        var stubs = new HashSet<MethodDeclarationSyntax>(plan.OriginalStubs);
 
         var newLists = new List<AttributeListSyntax>();
         foreach (var list in sourceDecl.AttributeLists)
@@ -263,24 +266,30 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
                 newLists.Add(list.WithAttributes(SyntaxFactory.SeparatedList(kept)));
         }
 
-        var newMembers = sourceDecl.Members.Where(m => m is not MethodDeclarationSyntax method || !stubNames.Contains(method.Identifier.Text)).ToList();
+        var newMembers = sourceDecl.Members.Where(m => m is not MethodDeclarationSyntax method || !stubs.Contains(method)).ToList();
 
         return sourceDecl.WithAttributeLists(SyntaxFactory.List(newLists)).WithMembers(SyntaxFactory.List(newMembers));
     }
 
-    private static ClassDeclarationSyntax AddMovedMembers(ClassDeclarationSyntax preferredDecl, MovePlan plan)
+    private static TypeDeclarationSyntax AddMovedMembers(TypeDeclarationSyntax preferredDecl, MovePlan plan, bool destinationIsInterface)
     {
-        var existingAttrTexts = new HashSet<string>(preferredDecl.AttributeLists.SelectMany(l => l.Attributes).Select(a => NormalizeAttrText(a)), StringComparer.Ordinal);
+        var existingAttrTexts = new HashSet<string>(preferredDecl.AttributeLists.SelectMany(l => l.Attributes).Select(NormalizeAttrText), StringComparer.Ordinal);
         var existingStubNames = new HashSet<string>(preferredDecl.Members.OfType<MethodDeclarationSyntax>().Select(m => m.Identifier.Text), StringComparer.Ordinal);
 
         var attrsToAdd = plan.OriginalAttributes.Where(a => !existingAttrTexts.Contains(NormalizeAttrText(a)))
                               .Select(a => a.WithoutTrivia().WithAdditionalAnnotations(Formatter.Annotation)).ToList();
-        var stubsToAdd = plan.OriginalStubs.Where(s => !existingStubNames.Contains(s.Identifier.Text))
-                             .Select(s => s.WithoutTrivia().WithAdditionalAnnotations(Formatter.Annotation)).ToList();
+
+        // Only class destinations receive partial stubs
+        var stubsToAdd = destinationIsInterface
+                             ? new List<MethodDeclarationSyntax>()
+                             : plan.OriginalStubs.Where(s => !existingStubNames.Contains(s.Identifier.Text))
+                                   .Select(s => s.WithoutTrivia().WithAdditionalAnnotations(Formatter.Annotation)).ToList();
 
         var updated = preferredDecl;
 
-        // Add each moved attribute as its own attribute list (after existing lifetime attrs)
+        if (!updated.Modifiers.Any(SyntaxKind.PartialKeyword))
+            updated = updated.AddModifiers(SyntaxFactory.Token(SyntaxKind.PartialKeyword));
+
         if (attrsToAdd.Count > 0)
         {
             var insertAt = FindLastLifetimeListIndex(updated.AttributeLists) + 1;
@@ -325,12 +334,11 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
         if (String.IsNullOrEmpty(typeName))
             return;
 
-        // System.Func<...> — skip; for nested generics take outer if not Func
-        if (typeName!.StartsWith("System.Func", StringComparison.Ordinal) || typeName.StartsWith("Func<", StringComparison.Ordinal))
+        if (typeName!.StartsWith("global::System.Func", StringComparison.Ordinal)
+            || typeName.StartsWith("System.Func", StringComparison.Ordinal)
+            || typeName.StartsWith("Func<", StringComparison.Ordinal))
         {
-            // Extract last type arg namespace if qualified
-            var vm = ExtractLastTypeArg(typeName);
-            AddNs(vm, plan);
+            AddNs(ExtractLastTypeArg(typeName), plan);
             return;
         }
 
@@ -341,17 +349,21 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
     {
         if (String.IsNullOrEmpty(typeName))
             return;
-        var lastDot = typeName!.LastIndexOf('.');
+        typeName = typeName!.Replace("global::", "");
+        var lastDot = typeName.LastIndexOf('.');
         if (lastDot > 0)
             plan.NamespacesToImport.Add(typeName.Substring(0, lastDot));
     }
 
     private static string? ExtractLastTypeArg(string funcTypeName)
     {
+        const string globalSystemFuncPrefix = "global::System.Func<";
         const string systemFuncPrefix = "System.Func<";
         const string funcPrefix = "Func<";
         int startIdx;
-        if (funcTypeName.StartsWith(systemFuncPrefix))
+        if (funcTypeName.StartsWith(globalSystemFuncPrefix))
+            startIdx = globalSystemFuncPrefix.Length;
+        else if (funcTypeName.StartsWith(systemFuncPrefix))
             startIdx = systemFuncPrefix.Length;
         else if (funcTypeName.StartsWith(funcPrefix))
             startIdx = funcPrefix.Length;
@@ -385,6 +397,16 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
         return null;
     }
 
+    private static bool MatchesFactoryAttribute(AttributeSyntax attribute, HashSet<string> expectedFactoryNames, HashSet<string> viewShortNames)
+    {
+        var factoryName = GetFactoryName(attribute);
+        if (factoryName is not null && expectedFactoryNames.Contains(factoryName))
+            return true;
+
+        var viewModel = ExtractLastTypeArg(GetGenericTypeName(attribute) ?? "")?.Split('.').Last();
+        return viewShortNames.Any(v => InferViewModelNameFromView(v) == viewModel);
+    }
+
     private static string? GetFactoryName(AttributeSyntax attr)
     {
         var arg = attr.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.Text == "Factory");
@@ -406,25 +428,21 @@ public sealed class MoveRegistrationsToPreferredProviderFixProvider : CodeFixPro
 
     private static string? GetGenericTypeName(AttributeSyntax a)
     {
-        if (a.Name is GenericNameSyntax g && g.TypeArgumentList.Arguments.Count >= 1)
+        var g = a.Name.DescendantNodesAndSelf().OfType<GenericNameSyntax>().LastOrDefault();
+        if (g is not null && g.TypeArgumentList.Arguments.Count >= 1)
             return g.TypeArgumentList.Arguments[g.TypeArgumentList.Arguments.Count - 1].ToString();
+
+        var typeOf = a.ArgumentList?.Arguments.Select(arg => arg.Expression).OfType<TypeOfExpressionSyntax>().FirstOrDefault();
+        if (typeOf is not null)
+            return typeOf.Type.ToString();
+
         return null;
     }
 
-    #region Nested types
-
-    /// <summary>Attributes and members to relocate, plus namespaces to import on the target.</summary>
     private sealed class MovePlan
     {
-        /// <summary>Lifetime attributes on the source provider to move.</summary>
         public List<AttributeSyntax> OriginalAttributes { get; } = [];
-
-        /// <summary>Partial <c>Create*</c> stubs to move with the attributes.</summary>
         public List<MethodDeclarationSyntax> OriginalStubs { get; } = [];
-
-        /// <summary>Namespaces inferred from moved type names for usings on the target document.</summary>
         public HashSet<string> NamespacesToImport { get; } = new(StringComparer.Ordinal);
     }
-
-    #endregion
 }

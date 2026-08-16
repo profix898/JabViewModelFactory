@@ -27,8 +27,11 @@ internal static class DelegateTypeHelper
     /// </summary>
     public static bool IsSystemFunc(INamedTypeSymbol type)
     {
-        var originalDef = type.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        return originalDef.StartsWith("global::System.Func");
+        var original = type.OriginalDefinition;
+        return type.TypeKind == TypeKind.Delegate
+               && original.Name == "Func"
+               && original.Arity >= 1
+               && original.ContainingNamespace?.ToDisplayString() == "System";
     }
 
     /// <summary>

@@ -23,12 +23,14 @@ public class AnalyzerTests
             {
                 [System.AttributeUsage(System.AttributeTargets.Class)]
                 public sealed class ServiceProviderAttribute : System.Attribute { }
-                [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple = true)]
+                [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Interface)]
+                public sealed class ServiceProviderModuleAttribute : System.Attribute { }
+                [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Interface, AllowMultiple = true)]
                 public sealed class TransientAttribute<T> : System.Attribute
                 {
                     public string? Factory { get; set; }
                 }
-                [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple = true)]
+                [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Interface, AllowMultiple = true)]
                 public sealed class SingletonAttribute<T> : System.Attribute
                 {
                     public string? Factory { get; set; }
@@ -77,6 +79,7 @@ public class AnalyzerTests
     {
         const string source = """
             using System;
+            using Jab;
             using Jab.ViewModelFactory;
             public class MainViewModel { public MainViewModel() { } }
             [IgnoreViewModelFactory]
@@ -132,6 +135,73 @@ public class AnalyzerTests
 
         var diags = await GetDiagnosticsAsync(source);
         Assert.Contains(diags, d => d.Id == Diagnostics.JVMF006);
+    }
+
+    [Fact]
+    public async Task JVMF002_WrongDelegateRegistrationDoesNotSatisfyFactory()
+    {
+        const string source = """
+            using System;
+            using Jab;
+            public class MainViewModel { public MainViewModel(Guid id) { } }
+            public class MainView
+            {
+                public MainView(Func<Guid, MainViewModel> f) { }
+            }
+            [ServiceProvider]
+            [Transient<MainView>]
+            [Transient<Func<int, MainViewModel>>(Factory = nameof(CreateMainViewModel))]
+            public partial class AppContainer
+            {
+                public static partial Func<Guid, MainViewModel> CreateMainViewModel();
+            }
+            """;
+
+        var diags = await GetDiagnosticsAsync(source);
+        Assert.Contains(diags, d => d.Id == Diagnostics.JVMF002);
+    }
+
+    [Fact]
+    public async Task JVMF001_ReportsOncePerView()
+    {
+        const string source = """
+            using System;
+            public class MainViewModel { public MainViewModel() { } }
+            public class MainView
+            {
+                public MainView(Func<MainViewModel> first) { }
+                public MainView(Func<Guid, MainViewModel> second) { }
+            }
+            """;
+
+        var diags = await GetDiagnosticsAsync(source);
+        Assert.Single(diags.Where(d => d.Id == Diagnostics.JVMF001));
+    }
+
+    [Fact]
+    public async Task JVMF007_ConflictingFactorySignatures()
+    {
+        const string source = """
+            using System;
+            using Jab;
+            using Jab.ViewModelFactory;
+            public class MainViewModel
+            {
+                [InjectionConstructor]
+                public MainViewModel() { }
+                public MainViewModel(Guid id) { }
+            }
+            public class MainView
+            {
+                public MainView(Func<MainViewModel> first, Func<Guid, MainViewModel> second) { }
+            }
+            [ServiceProvider]
+            [Transient<MainView>]
+            public partial class AppContainer { }
+            """;
+
+        var diags = await GetDiagnosticsAsync(source);
+        Assert.Contains(diags, d => d.Id == Diagnostics.JVMF007);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using AvaloniaDemo.Views;
 
 namespace AvaloniaDemo;
 
@@ -19,8 +20,8 @@ public class App : Application
         {
             _services = new AppContainer();
 
-            //var mainView = _services.GetRequiredService<MainView>();
-            //desktop.MainWindow = new MainWindow { Content = mainView };
+            var mainView = _services.GetService<MainView>();
+            desktop.MainWindow = new MainWindow { Content = mainView };
         }
 
         base.OnFrameworkInitializationCompleted();

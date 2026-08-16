@@ -14,6 +14,7 @@ namespace Jab.ViewModelFactory;
 ///   <item><description>JVMF004 - Ambiguous ViewModel constructors</description></item>
 ///   <item><description>JVMF005 - View/ViewModel registrations on a non-preferred provider</description></item>
 ///   <item><description>JVMF006 - View and ViewModel factory lifetime mismatch</description></item>
+///   <item><description>JVMF007 - Conflicting generated factory method signatures</description></item>
 /// </list>
 /// Severities can be overridden via <c>.editorconfig</c> (e.g. <c>dotnet_diagnostic.JVMF005.severity = none</c>).
 /// </remarks>
@@ -39,6 +40,9 @@ public static class Diagnostics
     /// <summary>View and corresponding Func factory use different Jab lifetimes.</summary>
     public const string JVMF006 = nameof(JVMF006);
 
+    /// <summary>Two requested factories would have the same C# method signature.</summary>
+    public const string JVMF007 = nameof(JVMF007);
+
     /// <summary>
     /// Reported when a view with a factory-delegate constructor parameter
     /// isn't registered in any <c>[ServiceProvider]</c> or <c>[ServiceProviderModule]</c>.
@@ -52,7 +56,7 @@ public static class Diagnostics
     /// the corresponding factory-delegate registration with a Factory.
     /// </summary>
     public static readonly DiagnosticDescriptor MissingViewModelRegistration = new(JVMF002, "Missing Jab ViewModel registration",
-                                                                                   "Register Func factory for '{0}' with Factory = nameof(Create{1}) (and add the partial stub if missing)",
+                                                                                   "Register the factory delegate for '{0}' with its configured Factory method (and add the class partial stub if missing)",
                                                                                    Category, DiagnosticSeverity.Error, true);
 
     /// <summary>
@@ -87,5 +91,13 @@ public static class Diagnostics
     /// </summary>
     public static readonly DiagnosticDescriptor LifetimeMismatch = new(JVMF006, "View and ViewModel factory lifetime mismatch",
                                                                        "View '{0}' is registered as {1} but its factory is registered as {2}; prefer matching lifetimes",
-                                                                       Category, DiagnosticSeverity.Warning, true);
+                                                                        Category, DiagnosticSeverity.Warning, true);
+
+    /// <summary>
+    /// Reported when factory naming and injected dependencies produce methods that differ only by return type.
+    /// </summary>
+    public static readonly DiagnosticDescriptor ConflictingFactorySignatures = new(JVMF007, "Conflicting ViewModel factory signatures",
+                                                                                    "Factory requests for '{0}' produce the same method signature '{1}'. Use distinct factory names or dependency signatures.",
+                                                                                    Category, DiagnosticSeverity.Error, true,
+                                                                                    customTags: WellKnownDiagnosticTags.CompilationEnd);
 }

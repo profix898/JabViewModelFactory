@@ -26,9 +26,9 @@ public sealed class InjectionConstructorFixProvider : CodeFixProvider
     public override ImmutableArray<string> FixableDiagnosticIds => [Diagnostics.JVMF004];
 
     /// <summary>
-    /// Returns the batch fixer for FixAll operations.
+    /// This choice-based fix intentionally does not support Fix All.
     /// </summary>
-    public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
+    public override FixAllProvider? GetFixAllProvider() => null;
 
     /// <summary>
     /// Registers a code fix that marks the constructor reported by the diagnostic with the attribute.

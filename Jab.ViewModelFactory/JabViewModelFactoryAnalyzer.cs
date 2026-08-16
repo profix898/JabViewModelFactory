@@ -27,7 +27,8 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics
         => [Diagnostics.NotRegisteredAnywhere, Diagnostics.MissingViewModelRegistration, Diagnostics.NoMatchingCtor,
-            Diagnostics.AmbiguousCtors, Diagnostics.RegistrationsOnNonPreferredProvider, Diagnostics.LifetimeMismatch];
+            Diagnostics.AmbiguousCtors, Diagnostics.RegistrationsOnNonPreferredProvider, Diagnostics.LifetimeMismatch,
+            Diagnostics.ConflictingFactorySignatures];
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -79,16 +80,7 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
                 continue;
 
             if (!registeredTypes.Contains(viewSymbol))
-            {
                 ctx.ReportDiagnostic(Diagnostic.Create(Diagnostics.NotRegisteredAnywhere, classDecl.Identifier.GetLocation(), viewSymbol.ToDisplayString()));
-
-                foreach (var ctor in classDecl.Members.OfType<ConstructorDeclarationSyntax>())
-                {
-                    if (GetFactoryDelegateType(model, ctor) is null)
-                        continue;
-                    ctx.ReportDiagnostic(Diagnostic.Create(Diagnostics.NotRegisteredAnywhere, ctor.Identifier.GetLocation(), viewSymbol.ToDisplayString()));
-                }
-            }
         }
     }
 
@@ -120,15 +112,19 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
         if (viewViewModelPairs.Count == 0)
             return;
 
-        foreach (var classDecl in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+        // Class providers and interface modules (Jab ServiceProviderModule is interface-only in 0.12+)
+        var typeDecls = root.DescendantNodes().Where(n => n is ClassDeclarationSyntax or InterfaceDeclarationSyntax);
+
+        foreach (var typeDecl in typeDecls)
         {
-            var providerSymbol = model.GetDeclaredSymbol(classDecl) as INamedTypeSymbol;
+            var providerSymbol = model.GetDeclaredSymbol(typeDecl) as INamedTypeSymbol;
             if (providerSymbol is null || !IsServiceProvider(providerSymbol))
                 continue;
 
             if (HasIgnoreContainerAttribute(providerSymbol))
                 continue;
 
+            // Local registrations only — factory + method must live on the same type (Jab Factory nameof rule)
             var regs = JabRegistrationHelper.ExtractRegistrations(providerSymbol);
 
             foreach (var pair in viewViewModelPairs)
@@ -141,14 +137,22 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
                 if (factoryInfo is null)
                     continue;
 
-                var factoryRegs = regs.Where(r => IsFactoryReturningViewModel(r.Type, pair.ViewModel) && r.HasFactory).ToList();
+                var factoryRegs = regs.Where(r => SymbolEqualityComparer.Default.Equals(r.Type, pair.FuncType)
+                                                  && r.FactoryName == factoryInfo.FactoryName).ToList();
                 var hasViewModelFunc = factoryRegs.Count > 0;
-                var hasStub = providerSymbol.GetMembers().OfType<IMethodSymbol>().Any(m => factoryInfo.MatchesMethod(m));
+                // Class: partial stub. Interface (C# 11+ / DIM): generated/hand static method (same type as Factory nameof)
+                var hasFactoryMethod = providerSymbol.GetMembers().OfType<IMethodSymbol>().Any(m => factoryInfo.MatchesMethod(m));
 
-                if (!hasViewModelFunc || !hasStub)
-                    ReportMissingViewModelRegistration(ctx, viewReg, providerSymbol, pair, factoryInfo, hasViewModelFunc, hasStub);
+                var interfaceHostOk = providerSymbol.TypeKind == TypeKind.Interface
+                                      && typeDecl is TypeDeclarationSyntax declaration
+                                      && declaration.Modifiers.Any(m => m.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.PartialKeyword))
+                                      && InterfaceHostSupport.IsSupported(compilation, providerSymbol.Locations.FirstOrDefault(l => l.IsInSource)?.SourceTree);
+                // Interface modules: generator emits the full static method — no user stub once Func is registered
+                var needsUserStub = !interfaceHostOk;
+                var missingMethod = needsUserStub && !hasFactoryMethod;
+                if (!hasViewModelFunc || missingMethod)
+                    ReportMissingViewModelRegistration(ctx, viewReg, providerSymbol, pair, factoryInfo, hasViewModelFunc, !missingMethod);
 
-                // JVMF006: lifetime mismatch
                 if (hasViewModelFunc && viewReg.Lifetime is not null)
                 {
                     foreach (var fr in factoryRegs)
@@ -173,36 +177,14 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
 
         foreach (var typeSymbol in GetAllNamedTypes(compilation))
         {
-            foreach (var location in typeSymbol.Locations.Where(l => l.IsInSource))
+            if (!typeSymbol.Locations.Any(l => l.IsInSource) || HasIgnoreAttribute(typeSymbol))
+                continue;
+
+            foreach (var funcType in GetFactoryDelegateTypes(typeSymbol))
             {
-                var syntaxTree = location.SourceTree;
-                if (syntaxTree is null)
-                    continue;
-
-                var syntaxNode = syntaxTree.GetRoot()?.FindNode(location.SourceSpan);
-                if (syntaxNode is not ClassDeclarationSyntax classDecl)
-                    continue;
-
-                var model = compilation.GetSemanticModel(syntaxTree);
-
-                if (HasIgnoreAttribute(typeSymbol))
-                    break;
-
-                foreach (var ctor in classDecl.Members.OfType<ConstructorDeclarationSyntax>())
-                {
-                    var funcType = GetFactoryDelegateType(model, ctor);
-                    if (funcType is null)
-                        continue;
-
-                    if (!DelegateTypeHelper.TryGetDelegateShape(funcType, out _, out var returnType))
-                        continue;
-
-                    if (returnType is INamedTypeSymbol viewModel)
-                    {
-                        pairs.Add((typeSymbol, viewModel, funcType));
-                        break;
-                    }
-                }
+                if (DelegateTypeHelper.TryGetDelegateShape(funcType, out _, out var returnType)
+                    && returnType is INamedTypeSymbol viewModel)
+                    pairs.Add((typeSymbol, viewModel, funcType));
             }
         }
 
@@ -216,8 +198,9 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
         var props = ImmutableDictionary<string, string?>.Empty.Add("viewModelName", pair.ViewModel.ToDisplayString()).Add("viewModelShort", pair.ViewModel.Name)
                                                         .Add("viewName", pair.View.ToDisplayString()).Add("funcType", factoryInfo.FuncTypeDisplay)
                                                         .Add("runtimeTypes", factoryInfo.GetRuntimeTypesString()).Add("injectedSignature", factoryInfo.InjectedSignature)
-                                                        .Add("factoryName", factoryInfo.FactoryName)
-                                                        .Add("hasAttribute", hasAttribute.ToString()).Add("hasStub", hasStub.ToString());
+                                                         .Add("factoryName", factoryInfo.FactoryName)
+                                                         .Add("viewLifetime", viewReg.Lifetime)
+                                                         .Add("hasAttribute", hasAttribute.ToString()).Add("hasStub", hasStub.ToString());
 
         var location = viewReg.AttributeLocation ?? provider.Locations.FirstOrDefault();
         if (location is not null)
@@ -245,30 +228,17 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
         if (HasIgnoreAttribute(typeSymbol))
             return;
 
-        foreach (var location in typeSymbol.Locations.Where(l => l.IsInSource))
+        foreach (var funcType in GetFactoryDelegateTypes(typeSymbol))
         {
-            var syntaxNode = location.SourceTree?.GetRoot()?.FindNode(location.SourceSpan);
-            if (syntaxNode is not ClassDeclarationSyntax classDecl)
+            if (!DelegateTypeHelper.TryGetDelegateShape(funcType, out var runtimeTypes, out var returnType))
                 continue;
 
-            var model = ctx.Compilation.GetSemanticModel(location.SourceTree!);
+            if (returnType is not INamedTypeSymbol viewModel)
+                continue;
 
-            foreach (var ctor in classDecl.Members.OfType<ConstructorDeclarationSyntax>())
+            lock (state.ViewViewModelPairs)
             {
-                var funcType = GetFactoryDelegateType(model, ctor);
-                if (funcType is null)
-                    continue;
-
-                if (!DelegateTypeHelper.TryGetDelegateShape(funcType, out var runtimeTypes, out var returnType))
-                    continue;
-
-                if (returnType is not INamedTypeSymbol viewModel)
-                    continue;
-
-                lock (state.ViewViewModelPairs)
-                {
-                    state.ViewViewModelPairs.Add((classDecl, typeSymbol, viewModel, runtimeTypes, funcType));
-                }
+                state.ViewViewModelPairs.Add((typeSymbol, viewModel, runtimeTypes, funcType));
             }
         }
 
@@ -306,7 +276,10 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
     private static void ReportCrossFileDiagnostics(CompilationAnalysisContext ctx, AnalysisState state)
     {
         if (state.ViewViewModelPairs.Count > 0)
+        {
             ReportConstructorMatchingDiagnostics(ctx, state);
+            ReportConflictingFactorySignatures(ctx, state);
+        }
 
         ReportNonPreferredProviderRegistrations(ctx, state);
     }
@@ -317,38 +290,45 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
             return;
 
         var nameHint = ProviderSelection.GetPreferredProviderNameHint(ctx.Options);
-        var preferred = ProviderSelection.SelectPreferredSymbol(state.Providers.Keys, nameHint);
-        if (preferred is null)
-            return;
-
         var vmfViews = new HashSet<INamedTypeSymbol>(state.ViewViewModelPairs.Select(p => p.View), SymbolEqualityComparer.Default);
+        var allProviders = state.Providers.Keys;
+        var allowInterfaceHosts = InterfaceHostSupport.IsSupported(ctx.Compilation);
 
         foreach (var kvp in state.Providers)
         {
             var provider = kvp.Key;
-            if (SymbolEqualityComparer.Default.Equals(provider, preferred))
-                continue;
-
             if (HasIgnoreContainerAttribute(provider))
                 continue;
 
-            var hasVmfViewReg = kvp.Value.Any(r => r.Type is not null && vmfViews.Contains(r.Type));
-            if (!hasVmfViewReg)
+            var viewsOnProvider = kvp.Value.Where(r => r.Type is not null && vmfViews.Contains(r.Type)).Select(r => r.Type!).Distinct(SymbolEqualityComparer.Default)
+                                           .Cast<INamedTypeSymbol>().ToList();
+            if (viewsOnProvider.Count == 0)
                 continue;
 
             var location = provider.Locations.FirstOrDefault(l => l.IsInSource) ?? provider.Locations.FirstOrDefault();
             if (location is null)
                 continue;
 
-            // Include view metadata names for semantic mass-move
-            var viewsOnProvider = kvp.Value.Where(r => vmfViews.Contains(r.Type)).Select(r => r.Type.ToDisplayString()).Distinct().ToArray();
-            var props = ImmutableDictionary<string, string?>.Empty.Add("sourceProvider", provider.ToDisplayString())
-                                                            .Add("preferredProvider", preferred.ToDisplayString())
-                                                            .Add("sourceProviderShort", provider.Name)
-                                                            .Add("preferredProviderShort", preferred.Name)
-                                                            .Add("viewNames", string.Join(";", viewsOnProvider));
+            var grouped = viewsOnProvider.Select(view => new
+                                         {
+                                             View = view,
+                                             Preferred = ProviderSelection.SelectPreferredSymbolForView(allProviders, nameHint, view, allowInterfaceHosts)
+                                                         ?? ProviderSelection.SelectPreferredSymbol(allProviders, nameHint, allowInterfaceHosts)
+                                         })
+                                         .Where(x => x.Preferred is not null && !SymbolEqualityComparer.Default.Equals(provider, x.Preferred))
+                                         .GroupBy(x => x.Preferred!, SymbolEqualityComparer.Default);
 
-            ctx.ReportDiagnostic(Diagnostic.Create(Diagnostics.RegistrationsOnNonPreferredProvider, location, props, provider.ToDisplayString(), preferred.ToDisplayString()));
+            foreach (var group in grouped)
+            {
+                var preferred = group.Key!;
+                var props = ImmutableDictionary<string, string?>.Empty.Add("sourceProvider", provider.ToDisplayString())
+                                                                .Add("preferredProvider", preferred.ToDisplayString())
+                                                                .Add("sourceProviderShort", provider.Name)
+                                                                .Add("preferredProviderShort", preferred.Name)
+                                                                .Add("viewNames", string.Join(";", group.Select(x => x.View.ToDisplayString())));
+
+                ctx.ReportDiagnostic(Diagnostic.Create(Diagnostics.RegistrationsOnNonPreferredProvider, location, props, provider.ToDisplayString(), preferred.ToDisplayString()));
+            }
         }
     }
 
@@ -378,8 +358,8 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
             if (candidates.Length == 1)
                 continue;
 
-            var anyMarked = candidates.Any(c => c.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == InjectionConstructorAttribute));
-            if (anyMarked || !reportedAmbiguous.Add(viewModel))
+            var markedCount = candidates.Count(c => c.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == InjectionConstructorAttribute));
+            if (markedCount == 1 || !reportedAmbiguous.Add(viewModel))
                 continue;
 
             foreach (var ctor in candidates)
@@ -389,6 +369,29 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
             }
         }
     }
+
+    private static void ReportConflictingFactorySignatures(CompilationAnalysisContext ctx, AnalysisState state)
+    {
+        var format = FactoryNaming.GetFormat(ctx.Options);
+        foreach (var provider in state.Providers)
+        {
+            var registeredViews = new HashSet<INamedTypeSymbol>(provider.Value.Select(r => r.Type), SymbolEqualityComparer.Default);
+            var requests = state.ViewViewModelPairs.Where(pair => registeredViews.Contains(pair.View))
+                                .Select(pair => new { Pair = pair, Info = ViewModelFactoryInfo.Create(pair.ViewModel, pair.FuncType, format) })
+                                .Where(x => x.Info is not null).ToList();
+
+            foreach (var collision in requests.GroupBy(x => GetCallableFactoryKey(x.Info!))
+                                               .Where(g => g.Select(x => x.Info!.FuncType).Distinct(SymbolEqualityComparer.Default).Count() > 1))
+            {
+                var location = provider.Key.Locations.FirstOrDefault(l => l.IsInSource) ?? provider.Key.Locations.FirstOrDefault();
+                if (location is not null)
+                    ctx.ReportDiagnostic(Diagnostic.Create(Diagnostics.ConflictingFactorySignatures, location, provider.Key.ToDisplayString(), collision.Key));
+            }
+        }
+    }
+
+    private static string GetCallableFactoryKey(ViewModelFactoryInfo info)
+        => $"{info.FactoryName}({string.Join(",", info.InjectedParams.Select(p => $"{p.RefKind}:{p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}"))})";
 
     #endregion
 
@@ -447,15 +450,25 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
         return null;
     }
 
-    private static bool IsFactoryReturningViewModel(INamedTypeSymbol? type, INamedTypeSymbol expectedViewModel)
+    private static IEnumerable<INamedTypeSymbol> GetFactoryDelegateTypes(INamedTypeSymbol viewType)
     {
-        if (type is null)
-            return false;
+        foreach (var ctor in viewType.InstanceConstructors)
+        {
+            if (!ctor.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is ConstructorDeclarationSyntax))
+                continue;
 
-        if (!DelegateTypeHelper.TryGetDelegateShape(type, out _, out var returnType))
-            return false;
+            if (HasIgnoreAttribute(ctor))
+                continue;
 
-        return returnType is INamedTypeSymbol last && SymbolEqualityComparer.Default.Equals(last, expectedViewModel);
+            foreach (var parameter in ctor.Parameters)
+            {
+                if (HasIgnoreAttribute(parameter))
+                    continue;
+
+                if (parameter.Type is INamedTypeSymbol named && DelegateTypeHelper.IsFactoryDelegateType(named))
+                    yield return named;
+            }
+        }
     }
 
     #endregion
@@ -466,7 +479,7 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
     {
         public Dictionary<INamedTypeSymbol, ImmutableArray<JabRegistrationHelper.Registration>> Providers { get; } = new(SymbolEqualityComparer.Default);
 
-        public List<(ClassDeclarationSyntax ViewDecl, INamedTypeSymbol View, INamedTypeSymbol ViewModel, ITypeSymbol[] RuntimeTypes, INamedTypeSymbol FuncType)> ViewViewModelPairs
+        public List<(INamedTypeSymbol View, INamedTypeSymbol ViewModel, ITypeSymbol[] RuntimeTypes, INamedTypeSymbol FuncType)> ViewViewModelPairs
         {
             get;
         } = [];

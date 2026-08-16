@@ -16,4 +16,11 @@ public class FactoryNamingTests
     [Fact]
     public void CreateFactoryName_DefaultFormat()
         => Assert.Equal("CreateMainViewModel", FactoryNaming.CreateFactoryName("MainViewModel"));
+
+    [Theory]
+    [InlineData("123{ViewModel}")]
+    [InlineData("class")]
+    [InlineData("Create-{ViewModel}")]
+    public void FormatFactoryName_InvalidIdentifierFallsBack(string format)
+        => Assert.Equal("CreateMainViewModel", FactoryNaming.FormatFactoryName(format, "MainViewModel"));
 }

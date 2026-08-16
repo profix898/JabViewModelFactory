@@ -1,221 +1,262 @@
-﻿Jab.ViewModelFactory
-==========
+# Jab.ViewModelFactory
+
 [![Nuget](https://img.shields.io/nuget/v/Jab.ViewModelFactory?style=flat-square&logo=nuget&color=blue)](https://www.nuget.org/packages/Jab.ViewModelFactory)
 
-⚡️ Source generator + analyzers + code fixes that make **View-first MVVM** easy and reflection-free with [**Jab**](https://github.com/pakrym/jab) compile-time DI generator.
+⚡️ Source generator + analyzers + code fixes that make **View-first MVVM** easy and reflection-free with the [**Jab**](https://github.com/pakrym/jab) compile-time DI generator.
 
 ---
 
 ## Motivation
 
-I love the **Jab compile-time DI generator**. I also like a **View-first** approach (instead of ViewModel-first) in MVVM. For me, it feels natural to navigate between views/pages (the view model is just the code-behind logic supporting the UI).
+I love the **Jab compile-time DI generator**. I also like a **View-first** approach (instead of ViewModel-first) in MVVM. For me, it feels natural to navigate between Views or pages; the ViewModel is the supporting UI logic.
 
-In many UI frameworks, the common pattern is to **map a ViewModel to its View at runtime** using reflection. That is simple and convenient, but it goes directly against the purpose of **Jab**: *eliminating runtime reflection and moving wiring to compile-time*.
+In many UI frameworks, the common pattern is to **map a ViewModel to its View at runtime** using reflection. That is simple and convenient, but it goes directly against the purpose of **Jab**: *eliminating runtime reflection and moving wiring to compile time*.
 
-This project supplements **Jab** by enabling **View-first MVVM with auto-registered viewmodels**:
+This project supplements **Jab** by enabling **View-first MVVM with automatically registered ViewModel factories**:
 
-- Views declare the ViewModel they need via a `Func<..., TVm>` constructor parameter.
-- The **source generator** emits strongly-typed factory methods into your Jab container (or modules).
-- The **analyzer/code fix** automatically adds the matching Jab registration for the ViewModel.
-- The end result: **reflection-free View-first MVVM**, checked at build time, supported in Avalonia, WPF, WinUI, MAUI, or any XAML UI stack.
+- Views declare the ViewModel they need via a `Func<..., TViewModel>` constructor parameter or a custom delegate.
+- The **source generator** emits strongly typed factory methods into the Jab container or module that owns the registration.
+- The **analyzers and code fixes** add and validate the matching View and factory-delegate registrations.
+- The result is **reflection-free View-first MVVM**, checked at build time and usable with Avalonia, WPF, WinUI, MAUI, or any constructor-driven UI stack.
 
-**Jab.ViewModelFactory** is about close-gap wiring between view and view model - but it's just as much about developer experience: making sure you don’t forget to register the view and its view model in the first place.
+**Jab.ViewModelFactory** closes the wiring gap between View and ViewModel, but it is just as much about developer experience: making sure you do not forget to register the View, its factory delegate, or the required factory method.
 
-*See [DESIGN.md](./DESIGN.md) for design details, multi-provider rules, ignore/target attributes, and configuration.*
+*See [DESIGN.md](./DESIGN.md) for the full concept, design rationale, placement rules, and advanced features.*
 
 ---
 
 ## Features
 
-- 🔍 **Source Generator**  
-  Emits factory methods for every `Func<..., TVm>` parameter in view constructors. The generator picks the correct ViewModel constructor, supports injected services, and respects `[InjectionConstructor]` when multiple matches exist.
+- 🔍 **Source Generator**
+  Emits factory methods for every supported `Func<..., TViewModel>` or custom delegate parameter in explicit View constructors. The generator matches the correct ViewModel constructor, combines runtime arguments with injected services, and respects `[InjectionConstructor]` when multiple constructors match.
 
-- 🛠️ **Analyzer + Code Fixes**  
-  Detects when a ViewModel is missing from the container, when constructors are ambiguous, or when attributes are out of sync. Offers code fixes to:
-  - Add missing `[Transient<Func<..., TVm>>(Factory = ...)]` registrations and partial stubs.
-  - Register unregistered views (JVMF001).
-  - Mark the correct ViewModel constructor with `[InjectionConstructor]`.
-  - Move registrations to a preferred provider when multiple containers exist (JVMF005).
+- 🛠️ **Analyzers + Code Fixes**
+  Detect missing registrations, incomplete class stubs, constructor ambiguity, lifetime mismatches, misplaced registrations, and conflicting factory signatures. Code fixes can add View and factory-delegate registrations, add class partial stubs, mark an injection constructor, and move registrations to a preferred host.
 
-- ⚖️ **Container/Module Support**  
-  Factories and registrations can live in either `[ServiceProvider]` containers or `[ServiceProviderModule]` modules. Both are supported equally.
+- ⚖️ **Container and Module Support**
+  Factories and registrations can live on partial class providers/modules or partial interface modules. Interface modules provide the scalable feature-oriented model on C# 11+ and a runtime with default interface members.
 
-- 🎯 **Opt-in / opt-out**  
-  `[ViewModelFactoryTarget]`, `[IgnoreViewModelFactory]`, `[IgnoreViewModelFactoryContainer]` — see [DESIGN.md](./DESIGN.md).
+- 🎯 **Multi-project Placement and Opt-out Controls**
+  `[ViewModelFactoryTarget]`, same-project preference, interface-module preference, configurable name hints, `[IgnoreViewModelFactory]`, and `[IgnoreViewModelFactoryContainer]` keep registrations predictable in larger solutions.
 
-- 💯 **Framework-agnostic**  
-  Works with Avalonia, WPF, WinUI, MAUI, or any UI framework. The only requirement: your view constructor has a `Func<..., TVm>` parameter.
+- 💯 **Framework-agnostic**
+  Works with Avalonia, WPF, WinUI, MAUI, or any UI framework. The only requirement is a View constructor with a supported factory-delegate parameter.
 
 ---
 
-## Why this matters
+## Why This Matters
 
 Traditionally, **View-first MVVM** is hard to wire up without reflection:
 
-- Avalonia’s default **ViewLocator** for example reflects on a ViewModel type name, finds the corresponding View class, and instantiates it at runtime.
-- That is simple, but it defeats the purpose of Jab’s compile-time DI. Reflection-based activation is slower, opaque, and harder to validate at build time.
+- Avalonia's default **ViewLocator**, for example, reflects on a ViewModel type name, finds the corresponding View class, and instantiates it at runtime.
+- That is simple, but it defeats the purpose of Jab's compile-time DI. Reflection-based activation is opaque and harder to validate at build time.
 
 With **Jab.ViewModelFactory**:
 
-- ViewModels are constructed by Jab at compile time - **no reflection**.
-- Views declare dependencies directly in their constructor (`Func<..., TVm>`).
-- Everything is validated and wired up at **build time**, so you catch mistakes before shipping.
+- ViewModels are constructed through code generated for Jab: **no View/ViewModel reflection**.
+- Views declare their dependency directly in the constructor as `Func<..., TViewModel>` or a custom delegate.
+- Runtime navigation values remain normal delegate arguments, while services are injected by Jab.
+- Registrations, constructor selection, lifetimes, and factory signatures are validated at **build time**, so mistakes are caught before shipping.
 
-This combines the best of both worlds: the natural **View-first pattern** and Jab’s **reflection-free DI**.
+This combines the natural **View-first pattern** with Jab's **reflection-free compile-time DI**.
 
 ---
 
 ## Quickstart
 
-1. **Install the package**:
+1. **Install Jab and Jab.ViewModelFactory**:
 
 ```sh
-   dotnet add package Jab.ViewModelFactory
+dotnet add package Jab --version 0.12.0
+dotnet add package Jab.ViewModelFactory
 ```
 
-2. **Create your container**:
+2. **Create your container** and register the View:
 
 ```csharp
-   using Jab;
+using Jab;
 
-   [ServiceProvider]
-   [Transient<MainView>]
-   public partial class AppContainer { }
+[ServiceProvider]
+[Transient<MainView>]
+public partial class AppContainer
+{
+}
 ```
 
 3. **Write your View** with a factory parameter:
 
 ```csharp
-   public partial class MainView : UserControl
-   {
-       public MainView(Func<MainViewModel> vmFactory)
-       {
-           InitializeComponent();
-           DataContext = vmFactory();
-       }
-   }
+public partial class MainView : UserControl
+{
+    public MainView(Func<MainViewModel> viewModelFactory)
+    {
+        InitializeComponent();
+        DataContext = viewModelFactory();
+    }
+}
 ```
 
-4. **Write your ViewModel**:
+4. **Write your ViewModel** with its normal service dependencies:
 
 ```csharp
-   public class MainViewModel
-   {
-       public MainViewModel(ApiClient api, ILogger<MainViewModel> log) { }
-   }
+public sealed class MainViewModel
+{
+    public MainViewModel(ApiClient api, ILogger<MainViewModel> logger)
+    {
+    }
+}
 ```
 
 5. **Let Jab.ViewModelFactory do its work**:
 
-   * Generator emits a factory in your container (partial method implementation).
+- The analyzer reports that the registered View is missing its exact factory-delegate registration and class partial stub.
+- The code fix completes the container:
 
-   * Analyzer warns if the view or `Func<..., ViewModel>` isn’t registered.
+```csharp
+[ServiceProvider]
+[Transient<MainView>]
+[Transient<Func<MainViewModel>>(Factory = nameof(CreateMainViewModel))]
+public partial class AppContainer
+{
+    public static partial Func<MainViewModel> CreateMainViewModel(
+        ApiClient d0,
+        ILogger<MainViewModel> d1);
+}
+```
 
-   * Code fix adds:
+- The generator emits the matching partial implementation:
 
-  ```csharp
-     [Transient<MainView>]
-     [Transient<System.Func<MainViewModel>>(Factory = nameof(CreateMainViewModel))]
-     public partial class AppContainer
-     {
-         public static partial System.Func<MainViewModel> CreateMainViewModel(ApiClient d0, ILogger<MainViewModel> d1);
-     }
-  ```
+```csharp
+public partial class AppContainer
+{
+    public static partial Func<MainViewModel> CreateMainViewModel(
+        ApiClient d0,
+        ILogger<MainViewModel> d1)
+    {
+        return () => new MainViewModel(d0, d1);
+    }
+}
+```
 
----
-
-## Configuration
-
-Optional MSBuild / `.editorconfig` properties (defaults are fine for most apps):
-
-| Property | Default | Purpose |
-|----------|---------|---------|
-| `Jab.ViewModelFactoryFix_SortAttributes` | `true` | Pair/sort view + ViewModel registration attributes |
-| `Jab.ViewModelFactory_PreferredProviderNameHint` | `UI` | Name substring for preferred provider (case-insensitive); empty disables |
-| `Jab.ViewModelFactory_FactoryNameFormat` | `Create{ViewModel}` | Factory method name pattern |
-
-Diagnostic severities: standard `.editorconfig` (`dotnet_diagnostic.JVMF005.severity = none`, etc.).
-
-Details and examples: [DESIGN.md → Configuration](./DESIGN.md#configuration).
-
----
-
-## Diagnostics
-
-| ID | Summary | Typical fix |
-|----|---------|-------------|
-| **JVMF001** | View with factory delegate not registered | Register the view (code fix) |
-| **JVMF002** | View registered, missing factory / stub | Add registration + stub (code fix) |
-| **JVMF003** | No matching ViewModel constructor | Align ctor prefix with delegate args |
-| **JVMF004** | Ambiguous ViewModel constructors | `[InjectionConstructor]` (code fix) |
-| **JVMF005** | Registrations on non-preferred provider (Info) | Move to preferred host (code fix) |
-| **JVMF006** | View vs factory lifetime mismatch (Warning) | Align Transient/Scoped/Singleton |
-
-Full descriptions: [DESIGN.md → Diagnostics](./DESIGN.md#diagnostics-explained).
-
----
+Jab injects `ApiClient` and `ILogger<MainViewModel>` into the generated factory method. The View receives a simple `Func<MainViewModel>` and creates its ViewModel without reflection.
 
 ## Advanced Examples
 
 ### Parameterized ViewModel
 
+Factory parameters before the ViewModel result are supplied by the View. Remaining constructor parameters are injected by Jab:
+
 ```csharp
-public class DetailView : UserControl
+public sealed class DetailView : UserControl
 {
-    public DetailView(Func<Guid, DetailViewModel> vmFactory)
+    public DetailView(Func<Guid, DetailViewModel> viewModelFactory)
     {
-        DataContext = vmFactory(Guid.NewGuid());
+        DataContext = viewModelFactory(Guid.NewGuid());
     }
 }
 
-public class DetailViewModel
+public sealed class DetailViewModel
 {
-    // View provides Guid; other parameters are injected via DI
-    public DetailViewModel(Guid id, ApiClient api, ILogger<DetailViewModel> log) { }
+    // The View provides Guid; Jab injects the remaining services.
+    public DetailViewModel(Guid id, ApiClient api, ILogger<DetailViewModel> logger)
+    {
+    }
 }
 ```
 
-### Ambiguous Constructors
+The analyzer/code fix completes the registration and class stub:
 
 ```csharp
-public class SettingsViewModel
+[Transient<DetailView>]
+[Transient<Func<Guid, DetailViewModel>>(Factory = nameof(CreateDetailViewModel))]
+public partial class AppContainer
 {
-    [InjectionConstructor]
-    public SettingsViewModel(ILogger<SettingsViewModel> log) { }
-    public SettingsViewModel(ILogger<SettingsViewModel> log, IUserPreferences prefs) { }
+    public static partial Func<Guid, DetailViewModel> CreateDetailViewModel(
+        ApiClient d0,
+        ILogger<DetailViewModel> d1);
 }
 ```
 
-### Multiple Containers
+The generator emits the implementation:
+
+```csharp
+public partial class AppContainer
+{
+    public static partial Func<Guid, DetailViewModel> CreateDetailViewModel(
+        ApiClient d0,
+        ILogger<DetailViewModel> d1)
+    {
+        return (Guid a0) => new DetailViewModel(a0, d0, d1);
+    }
+}
+```
+
+The generated method receives only DI services. It returns the delegate used by the View, and that delegate receives the runtime `Guid`.
+
+## Scaling to Feature Modules
+
+Large solutions can place each feature's View registrations and factories on a partial interface module:
 
 ```csharp
 [ServiceProviderModule]
-[ViewModelFactoryTarget]
-[Transient<LoginView>]
-public partial class UiModule { }
+[Transient<ChatView>]
+[Transient<Func<ChatViewModel>>(Factory = nameof(CreateChatViewModel))]
+public partial interface IChatUIModule
+{
+}
 
 [ServiceProvider]
-[Import(typeof(UiModule))]
-public partial class AppContainer { }
+[Import(typeof(IChatUIModule))]
+public partial class AppContainer
+{
+}
 ```
 
-More patterns (ignore attributes, preferred-provider rules, mass-move): [DESIGN.md](./DESIGN.md).
+The generator emits a concrete `public static` factory on `IChatUIModule`; the app host only imports the module. This workflow requires **C# 11+** and a runtime with default interface members. Class hosts support **C# 9+**, using Jab's non-generic `typeof(...)` registrations below C# 11.
 
----
+See [DESIGN.md - Placement and host models](./DESIGN.md#placement-and-host-models) for the Jab rule behind this layout and the complete multi-project behavior.
 
-## Avalonia: ViewLocator vs Jab.ViewModelFactory
+## Diagnostics at a Glance
 
-**Avalonia’s default ViewLocator** maps ViewModel → View at runtime with reflection.
+| ID | Meaning |
+|----|---------|
+| **JVMF001** | View with a factory delegate is not registered |
+| **JVMF002** | Registered View is missing its delegate registration and/or class stub |
+| **JVMF003** | No ViewModel constructor matches the runtime argument prefix |
+| **JVMF004** | Multiple ViewModel constructors match |
+| **JVMF005** | Registrations are on a non-preferred host |
+| **JVMF006** | View and delegate registrations use different lifetimes |
+| **JVMF007** | Factory requests collide on the same C# method signature |
 
-**With Jab.ViewModelFactory**, views request `Func<..., TVm>`, factories are generated at compile time, and registrations are validated at build time — no reflection.
+Full behavior and fixes: [DESIGN.md - Diagnostics and code fixes](./DESIGN.md#diagnostics-and-code-fixes).
 
----
+## Configuration
+
+| Property | Default | Purpose |
+|----------|---------|---------|
+| `Jab.ViewModelFactory_PreferredProviderNameHint` | `UI` | Preferred host name substring; empty disables the hint |
+| `Jab.ViewModelFactory_FactoryNameFormat` | `Create{ViewModel}` | Factory method name pattern |
+
+Diagnostic severity uses standard `.editorconfig` keys:
+
+```ini
+dotnet_diagnostic.JVMF005.severity = none
+```
+
+Configuration details: [DESIGN.md - Configuration](./DESIGN.md#configuration).
+
+## Current Scope
+
+- Factory-emission hosts are top-level, non-generic partial classes or interfaces.
+- Views need explicit constructor declarations in the consuming compilation.
+- Cross-document and choice-based fixes intentionally do not offer Fix All where concurrent edits would be unsafe.
+
+See [DESIGN.md - Current limitations](./DESIGN.md#current-limitations) for details.
 
 ## Status
 
-🚧 Early preview. API and code-fix UX may evolve. Feedback and contributions are welcome.
-
----
+Early preview. API and code-fix UX may evolve; feedback and contributions are welcome.
 
 ## License
-MIT (see LICENSE.txt).
+
+MIT (see `LICENSE.txt`).

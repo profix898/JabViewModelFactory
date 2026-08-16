@@ -76,7 +76,7 @@ internal sealed class ViewModelFactoryInfo
             return null;
 
         var factoryName = FactoryNaming.CreateFactoryName(viewModel.Name, factoryNameFormat);
-        var funcTypeDisplay = funcType.ToDisplayString();
+        var funcTypeDisplay = funcType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
         var injectedSigParts = new List<string>(injectedParams.Length);
         for (var i = 0; i < injectedParams.Length; i++)
@@ -98,8 +98,8 @@ internal sealed class ViewModelFactoryInfo
         if (candidates.Length == 0)
             return default(ImmutableArray<IParameterSymbol>);
 
-        var preferred = candidates.FirstOrDefault(c => c.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == InjectionConstructorAttribute));
-        var chosen = preferred ?? (candidates.Length == 1 ? candidates[0] : null);
+        var preferred = candidates.Where(c => c.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == InjectionConstructorAttribute)).ToArray();
+        var chosen = preferred.Length == 1 ? preferred[0] : preferred.Length == 0 && candidates.Length == 1 ? candidates[0] : null;
         if (chosen is null)
             return default(ImmutableArray<IParameterSymbol>);
 
@@ -118,23 +118,27 @@ internal sealed class ViewModelFactoryInfo
 
     private static string FormatType(ITypeSymbol type)
     {
-        var fullyQualified = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        if (fullyQualified.StartsWith("global::System"))
-            return fullyQualified;
-
-        const string globalPrefix = "global::";
-        return fullyQualified.StartsWith(globalPrefix) ? fullyQualified.Substring(globalPrefix.Length) : fullyQualified;
+        return type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
     }
 
     /// <summary>
     /// Checks if a method symbol matches this factory's expected signature.
+    /// Class hosts use partial definitions; interface modules use concrete static methods (Jab calls them directly).
     /// </summary>
     public bool MatchesMethod(IMethodSymbol method)
     {
         if (method.Name != FactoryName)
             return false;
 
-        if (!method.IsStatic || !method.IsPartialDefinition)
+        if (!method.IsStatic)
+            return false;
+
+        if (method.DeclaredAccessibility != Accessibility.Public || method.Arity != 0 || method.RefKind != RefKind.None)
+            return false;
+
+        // Class: user-written partial stub. Interface: generated (or hand-written) concrete static method.
+        var onInterface = method.ContainingType?.TypeKind == TypeKind.Interface;
+        if (!onInterface && !method.IsPartialDefinition)
             return false;
 
         if (method.Parameters.Length != InjectedParams.Length)
@@ -142,7 +146,8 @@ internal sealed class ViewModelFactoryInfo
 
         for (var i = 0; i < InjectedParams.Length; i++)
         {
-            if (!SymbolEqualityComparer.Default.Equals(method.Parameters[i].Type, InjectedParams[i].Type))
+            if (method.Parameters[i].RefKind != InjectedParams[i].RefKind
+                || !SymbolEqualityComparer.Default.Equals(method.Parameters[i].Type, InjectedParams[i].Type))
                 return false;
         }
 
