@@ -19,6 +19,7 @@ Publish/
 # Intermediates and Binaries
 [Bb]in
 [Oo]bj
+[Tt]est[Rr]esults/
 
 # Build results
 [Dd]ebug/

@@ -1,5 +1,4 @@
 using System;
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 
@@ -26,8 +25,7 @@ internal static class FactoryNaming
         if (optionsProvider is null)
             return DefaultFormat;
 
-        if (optionsProvider.GlobalOptions.TryGetValue(FormatProperty, out var value)
-            || optionsProvider.GlobalOptions.TryGetValue(FormatPropertyAlt, out value))
+        if (optionsProvider.GlobalOptions.TryGetValue(FormatProperty, out var value) || optionsProvider.GlobalOptions.TryGetValue(FormatPropertyAlt, out value))
         {
             if (!String.IsNullOrWhiteSpace(value))
                 return value.Trim();
@@ -39,8 +37,7 @@ internal static class FactoryNaming
     /// <summary>
     /// Reads the factory name format from <see cref="AnalyzerOptions" />.
     /// </summary>
-    public static string GetFormat(AnalyzerOptions? options)
-        => GetFormat(options?.AnalyzerConfigOptionsProvider);
+    public static string GetFormat(AnalyzerOptions? options) => GetFormat(options?.AnalyzerConfigOptionsProvider);
 
     /// <summary>
     /// Builds a factory method name for the given ViewModel short name.
@@ -51,6 +48,7 @@ internal static class FactoryNaming
             format = DefaultFormat;
 
         var name = format.Replace("{ViewModel}", viewModelShortName);
+
         // Sanitize: method names cannot contain dots or spaces
         if (name.IndexOf('.') >= 0)
             name = name.Replace(".", "");
@@ -67,6 +65,5 @@ internal static class FactoryNaming
     /// <summary>
     /// Convenience: format with default or configured pattern.
     /// </summary>
-    public static string CreateFactoryName(string viewModelShortName, string? format = null)
-        => FormatFactoryName(format ?? DefaultFormat, viewModelShortName);
+    public static string CreateFactoryName(string viewModelShortName, string? format = null) => FormatFactoryName(format ?? DefaultFormat, viewModelShortName);
 }

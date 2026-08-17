@@ -1,5 +1,8 @@
 <Solution>
-  <Project Path="AvaloniaDemo/AvaloniaDemo.csproj" />
-  <Project Path="Jab.ViewModelFactory/Jab.ViewModelFactory.csproj" />
-  <Project Path="Jab.ViewModelFactory.Tests/Jab.ViewModelFactory.Tests.csproj" />
+    <Folder Name="/Demo/">
+        <Project Path="Demo/AvaloniaDemo/AvaloniaDemo.csproj"/>
+        <Project Path="Demo/SettingsUI/SettingsUI.csproj"/>
+    </Folder>
+    <Project Path="Jab.ViewModelFactory/Jab.ViewModelFactory.csproj"/>
+    <Project Path="Jab.ViewModelFactory.Tests/Jab.ViewModelFactory.Tests.csproj"/>
 </Solution>

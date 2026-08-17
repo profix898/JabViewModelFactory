@@ -28,16 +28,16 @@ namespace Jab.ViewModelFactory;
 /// </remarks>
 internal static class ProviderSelection
 {
-    internal const string ServiceProviderAttribute = "Jab.ServiceProviderAttribute";
-    internal const string ServiceProviderModuleAttribute = "Jab.ServiceProviderModuleAttribute";
-    internal const string IgnoreViewModelFactoryContainerAttribute = "Jab.ViewModelFactory.IgnoreViewModelFactoryContainerAttribute";
-    internal const string ViewModelFactoryTargetAttribute = "Jab.ViewModelFactory.ViewModelFactoryTargetAttribute";
-
     /// <summary>Default substring for the preferred-provider name heuristic.</summary>
     internal const string DefaultPreferredProviderNameHint = "UI";
 
+    internal const string IgnoreViewModelFactoryContainerAttribute = "Jab.ViewModelFactory.IgnoreViewModelFactoryContainerAttribute";
+
     internal const string PreferredProviderNameHintProperty = "build_property.Jab.ViewModelFactory_PreferredProviderNameHint";
     internal const string PreferredProviderNameHintPropertyAlt = "build_property.JabViewModelFactory_PreferredProviderNameHint";
+    internal const string ServiceProviderAttribute = "Jab.ServiceProviderAttribute";
+    internal const string ServiceProviderModuleAttribute = "Jab.ServiceProviderModuleAttribute";
+    internal const string ViewModelFactoryTargetAttribute = "Jab.ViewModelFactory.ViewModelFactoryTargetAttribute";
 
     /// <summary>
     /// Reads <c>Jab.ViewModelFactory_PreferredProviderNameHint</c> from analyzer config.
@@ -58,14 +58,13 @@ internal static class ProviderSelection
     /// <summary>
     /// Reads the name hint from <see cref="AnalyzerOptions" />.
     /// </summary>
-    public static string GetPreferredProviderNameHint(AnalyzerOptions? options)
-        => GetPreferredProviderNameHint(options?.AnalyzerConfigOptionsProvider);
+    public static string GetPreferredProviderNameHint(AnalyzerOptions? options) => GetPreferredProviderNameHint(options?.AnalyzerConfigOptionsProvider);
 
     /// <summary>
     /// Collects eligible Jab provider/module types in the solution.
     /// Interface modules are included only when the project supports static interface factories
     /// (C# 11+ and DIM runtime); they remain listed as sources for mass-move when unsupported
-    /// if <paramref name="includeUnsupportedInterfacesAsSources"/> is true.
+    /// if <paramref name="includeUnsupportedInterfacesAsSources" /> is true.
     /// </summary>
     public static async Task<IReadOnlyList<ProviderInfo>> CollectProvidersAsync(Solution solution, string preferredNameHint, CancellationToken cancellationToken,
                                                                                 bool includeUnsupportedInterfacesAsSources = true)
@@ -118,10 +117,8 @@ internal static class ProviderSelection
 
                     var typeName = typeDecl is BaseTypeDeclarationSyntax btd ? btd.Identifier.Text : symbol.Name;
 
-                    result.Add(new ProviderInfo(doc, typeName, doc.FilePath, symbol.ToDisplayString(),
-                                                HasAttribute(symbol, ViewModelFactoryTargetAttribute),
-                                                MatchesNameHint(symbol.Name, preferredNameHint), isInterface, project.Id,
-                                                interfaceHostsOk || !isInterface));
+                    result.Add(new ProviderInfo(doc, typeName, doc.FilePath, symbol.ToDisplayString(), HasAttribute(symbol, ViewModelFactoryTargetAttribute),
+                                                MatchesNameHint(symbol.Name, preferredNameHint), isInterface, project.Id, interfaceHostsOk || !isInterface));
                 }
             }
         }
@@ -153,7 +150,7 @@ internal static class ProviderSelection
 
     /// <summary>
     /// Selects preferred provider using an explicit source <see cref="ProjectId" /> (more reliable than path heuristics).
-    /// Interface destinations are only chosen when <see cref="ProviderInfo.IsEligibleHost"/> is true.
+    /// Interface destinations are only chosen when <see cref="ProviderInfo.IsEligibleHost" /> is true.
     /// </summary>
     public static ProviderInfo? SelectPreferred(IReadOnlyList<ProviderInfo> providers, string? sourceFilePath, ProjectId? sourceProjectId)
     {
@@ -166,13 +163,9 @@ internal static class ProviderSelection
 
         var sourceDir = String.IsNullOrEmpty(sourceFilePath) ? "" : Path.GetDirectoryName(sourceFilePath) ?? "";
 
-        return destinations.OrderBy(p => p.IsTarget ? 0 : 1)
-                           .ThenBy(p => sourceProjectId is not null && p.ProjectId == sourceProjectId ? 0 : 1)
-                           .ThenBy(p => p.IsInterface ? 0 : 1)
-                           .ThenBy(p => p.MatchesNameHint ? 0 : 1)
-                           .ThenBy(p => ComputeFolderDistance(sourceDir, Path.GetDirectoryName(p.FilePath) ?? ""))
-                           .ThenBy(p => p.ClassName, StringComparer.Ordinal)
-                           .First();
+        return destinations.OrderBy(p => p.IsTarget ? 0 : 1).ThenBy(p => sourceProjectId is not null && p.ProjectId == sourceProjectId ? 0 : 1).ThenBy(p => p.IsInterface ? 0 : 1)
+                           .ThenBy(p => p.MatchesNameHint ? 0 : 1).ThenBy(p => ComputeFolderDistance(sourceDir, Path.GetDirectoryName(p.FilePath) ?? ""))
+                           .ThenBy(p => p.ClassName, StringComparer.Ordinal).First();
     }
 
     /// <summary>
@@ -203,8 +196,9 @@ internal static class ProviderSelection
             if (interfaces.Count == 1)
                 return interfaces[0];
             if (interfaces.Count > 1)
-                return interfaces.OrderBy(p => MatchesNameHint(p.Name, preferredNameHint) ? 0 : 1)
-                                 .ThenBy(p => p.Name, StringComparer.Ordinal).First();
+            {
+                return interfaces.OrderBy(p => MatchesNameHint(p.Name, preferredNameHint) ? 0 : 1).ThenBy(p => p.Name, StringComparer.Ordinal).First();
+            }
         }
 
         if (!String.IsNullOrEmpty(preferredNameHint))
@@ -240,10 +234,8 @@ internal static class ProviderSelection
         {
             return candidates.OrderBy(p => HasAttribute(p, ViewModelFactoryTargetAttribute) ? 0 : 1)
                              .ThenBy(p => viewType is not null && SymbolEqualityComparer.Default.Equals(p.ContainingAssembly, viewType.ContainingAssembly) ? 0 : 1)
-                             .ThenBy(p => allowInterfaceHosts && p.TypeKind == TypeKind.Interface ? 0 : 1)
-                             .ThenBy(p => MatchesNameHint(p.Name, preferredNameHint) ? 0 : 1)
-                             .ThenBy(p => p.Name, StringComparer.Ordinal)
-                             .First();
+                             .ThenBy(p => allowInterfaceHosts && p.TypeKind == TypeKind.Interface ? 0 : 1).ThenBy(p => MatchesNameHint(p.Name, preferredNameHint) ? 0 : 1)
+                             .ThenBy(p => p.Name, StringComparer.Ordinal).First();
         }
 
         var targets = list.Where(p => HasAttribute(p, ViewModelFactoryTargetAttribute)).ToList();
@@ -294,8 +286,7 @@ internal static class ProviderSelection
         });
     }
 
-    public static bool HasAttribute(ISymbol symbol, string attributeFullName)
-        => symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == attributeFullName);
+    public static bool HasAttribute(ISymbol symbol, string attributeFullName) => symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == attributeFullName);
 
     public static bool MatchesNameHint(string typeName, string? hint)
     {
@@ -325,13 +316,15 @@ internal static class ProviderSelection
         return sourceParts.Length - commonLength + (targetParts.Length - commonLength);
     }
 
+    #region Nested Type: ProviderInfo
+
     /// <summary>
     /// Information about a Jab provider/module discovered in the solution.
     /// </summary>
     internal sealed class ProviderInfo
     {
-        public ProviderInfo(Document document, string className, string filePath, string metadataName, bool isTarget, bool matchesNameHint,
-                            bool isInterface, ProjectId projectId, bool isEligibleHost = true)
+        public ProviderInfo(Document document, string className, string filePath, string metadataName, bool isTarget, bool matchesNameHint, bool isInterface, ProjectId projectId,
+                            bool isEligibleHost = true)
         {
             Document = document;
             ClassName = className;
@@ -345,6 +338,8 @@ internal static class ProviderSelection
         }
 
         public string ClassName { get; }
+
+        public string DisplayName => Path.GetFileName(FilePath) is { Length: > 0 } name ? $"{ClassName} ({name})" : ClassName;
 
         public Document Document { get; }
 
@@ -365,7 +360,7 @@ internal static class ProviderSelection
         public string MetadataName { get; }
 
         public ProjectId ProjectId { get; }
-
-        public string DisplayName => Path.GetFileName(FilePath) is { Length: > 0 } name ? $"{ClassName} ({name})" : ClassName;
     }
+
+    #endregion
 }

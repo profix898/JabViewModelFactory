@@ -13,7 +13,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Jab.ViewModelFactory;
 
 /// <summary>
-/// Adds the missing factory-delegate registration and, for class hosts, the matching partial method definition.
+/// Adds the missing factory-delegate registration and the matching partial method definition.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AddViewModelRegistrationFixProvider))]
 [Shared]
@@ -46,17 +46,13 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
         if (container is InterfaceDeclarationSyntax && !InterfaceHostSupport.IsSupported(model.Compilation, container.SyntaxTree))
             return;
 
-        var viewModelShort = properties.TryGetValue("viewModelShort", out var shortName) && !String.IsNullOrWhiteSpace(shortName)
-                                 ? shortName!
-                                 : viewModelFull!.Split('.').Last();
-        var funcType = properties.TryGetValue("funcType", out var ft) && !String.IsNullOrWhiteSpace(ft)
-                           ? ft!
-                           : $"global::System.Func<{viewModelFull}>";
+        var viewModelShort = properties.TryGetValue("viewModelShort", out var shortName) && !String.IsNullOrWhiteSpace(shortName) ? shortName! : viewModelFull!.Split('.').Last();
+        var funcType = properties.TryGetValue("funcType", out var ft) && !String.IsNullOrWhiteSpace(ft) ? ft! : $"global::System.Func<{viewModelFull}>";
         var injectedSignature = properties.TryGetValue("injectedSignature", out var sig) ? sig ?? "" : "";
         var factoryFormat = FactoryNaming.GetFormat(context.Document.Project.AnalyzerOptions);
         var factoryName = properties.TryGetValue("factoryName", out var fn) && !String.IsNullOrWhiteSpace(fn)
-                              ? fn!
-                              : FactoryNaming.CreateFactoryName(viewModelShort, factoryFormat);
+            ? fn!
+            : FactoryNaming.CreateFactoryName(viewModelShort, factoryFormat);
         var hasAttribute = properties.TryGetValue("hasAttribute", out var ha) && ha == "True";
         var hasStub = properties.TryGetValue("hasStub", out var hs) && hs == "True";
         var useGenericAttributes = context.Document.Project.ParseOptions is CSharpParseOptions parseOptions
@@ -64,20 +60,18 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
 
         var lifetimes = new[] { "Transient", "Scoped", "Singleton" };
         if (properties.TryGetValue("viewLifetime", out var viewLifetime) && lifetimes.Contains(viewLifetime))
-            lifetimes = [viewLifetime!, ..lifetimes.Where(l => l != viewLifetime)];
+            lifetimes = [viewLifetime!, .. lifetimes.Where(l => l != viewLifetime)];
 
         foreach (var lifetime in lifetimes)
         {
             context.RegisterCodeFix(CodeAction.Create($"Add {lifetime} ViewModel registration",
-                                                       ct => InsertAsync(context.Document, diagnostic.Location, funcType, viewModelShort, factoryName,
-                                                                         injectedSignature, lifetime, hasAttribute, hasStub, useGenericAttributes, ct),
-                                                       $"Add{lifetime}ViewModelRegistration"), diagnostic);
+                                                      ct => InsertAsync(context.Document, diagnostic.Location, funcType, viewModelShort, factoryName, injectedSignature, lifetime,
+                                                                        hasAttribute, hasStub, useGenericAttributes, ct), $"Add{lifetime}ViewModelRegistration"), diagnostic);
         }
     }
 
-    private static async Task<Document> InsertAsync(Document document, Location location, string funcType, string viewModelShort, string factoryName,
-                                                    string injectedSignature, string lifetime, bool hasAttribute, bool hasStub,
-                                                    bool useGenericAttributes, CancellationToken cancellationToken)
+    private static async Task<Document> InsertAsync(Document document, Location location, string funcType, string viewModelShort, string factoryName, string injectedSignature,
+                                                    string lifetime, bool hasAttribute, bool hasStub, bool useGenericAttributes, CancellationToken cancellationToken)
     {
         var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         if (root is null)
@@ -92,8 +86,7 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
         if (!hasAttribute)
         {
             AttributeSyntax attribute;
-            var factoryArgument = SyntaxFactory.AttributeArgument(SyntaxFactory.NameEquals("Factory"), null,
-                                                                  SyntaxFactory.ParseExpression($"nameof({factoryName})"));
+            var factoryArgument = SyntaxFactory.AttributeArgument(SyntaxFactory.NameEquals("Factory"), null, SyntaxFactory.ParseExpression($"nameof({factoryName})"));
             if (useGenericAttributes)
             {
                 attribute = SyntaxFactory.Attribute(SyntaxFactory.ParseName($"global::Jab.{lifetime}<{funcType}>"),
@@ -113,22 +106,19 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
             }
             else
             {
-                updated = updated.WithAttributeLists(updated.AttributeLists.Add(
-                    SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(attribute))));
+                updated = updated.WithAttributeLists(updated.AttributeLists.Add(SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(attribute))));
             }
         }
 
         if (!updated.Modifiers.Any(SyntaxKind.PartialKeyword))
             updated = updated.AddModifiers(SyntaxFactory.Token(SyntaxKind.PartialKeyword));
 
-        if (!hasStub && updated is ClassDeclarationSyntax)
+        if (!hasStub)
         {
             var parameters = SyntaxFactory.ParseParameterList($"({injectedSignature})");
             var stub = SyntaxFactory.MethodDeclaration(SyntaxFactory.ParseTypeName(funcType), factoryName)
-                                    .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword),
-                                                                           SyntaxFactory.Token(SyntaxKind.StaticKeyword),
-                                                                           SyntaxFactory.Token(SyntaxKind.PartialKeyword)))
-                                    .WithParameterList(parameters)
+                                    .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword), SyntaxFactory.Token(SyntaxKind.StaticKeyword),
+                                                                           SyntaxFactory.Token(SyntaxKind.PartialKeyword))).WithParameterList(parameters)
                                     .WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken));
             updated = updated.AddMembers(stub);
         }
@@ -161,8 +151,6 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
     private static string? InferViewName(string viewModelShort)
     {
         const string suffix = "ViewModel";
-        return viewModelShort.EndsWith(suffix, StringComparison.Ordinal)
-                   ? viewModelShort.Substring(0, viewModelShort.Length - suffix.Length) + "View"
-                   : null;
+        return viewModelShort.EndsWith(suffix, StringComparison.Ordinal) ? viewModelShort.Substring(0, viewModelShort.Length - suffix.Length) + "View" : null;
     }
 }

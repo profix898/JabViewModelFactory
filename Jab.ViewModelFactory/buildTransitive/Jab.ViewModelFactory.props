@@ -1,6 +1,6 @@
 <Project>
-  <ItemGroup>
-    <CompilerVisibleProperty Include="Jab.ViewModelFactory_PreferredProviderNameHint" />
-    <CompilerVisibleProperty Include="Jab.ViewModelFactory_FactoryNameFormat" />
-  </ItemGroup>
+    <ItemGroup>
+        <CompilerVisibleProperty Include="Jab.ViewModelFactory_PreferredProviderNameHint"/>
+        <CompilerVisibleProperty Include="Jab.ViewModelFactory_FactoryNameFormat"/>
+    </ItemGroup>
 </Project>

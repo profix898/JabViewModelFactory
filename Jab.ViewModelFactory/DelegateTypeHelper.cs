@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 
@@ -28,10 +29,7 @@ internal static class DelegateTypeHelper
     public static bool IsSystemFunc(INamedTypeSymbol type)
     {
         var original = type.OriginalDefinition;
-        return type.TypeKind == TypeKind.Delegate
-               && original.Name == "Func"
-               && original.Arity >= 1
-               && original.ContainingNamespace?.ToDisplayString() == "System";
+        return type.TypeKind == TypeKind.Delegate && original.Name == "Func" && original.Arity >= 1 && original.ContainingNamespace?.ToDisplayString() == "System";
     }
 
     /// <summary>
@@ -41,7 +39,7 @@ internal static class DelegateTypeHelper
     /// </summary>
     public static bool TryGetDelegateShape(INamedTypeSymbol delegateType, out ITypeSymbol[] parameterTypes, out ITypeSymbol? returnType)
     {
-        parameterTypes = System.Array.Empty<ITypeSymbol>();
+        parameterTypes = Array.Empty<ITypeSymbol>();
         returnType = null;
 
         if (IsSystemFunc(delegateType))
@@ -51,9 +49,7 @@ internal static class DelegateTypeHelper
 
             var args = delegateType.TypeArguments;
             returnType = args[args.Length - 1];
-            parameterTypes = args.Length == 1
-                                 ? System.Array.Empty<ITypeSymbol>()
-                                 : args.Take(args.Length - 1).ToArray();
+            parameterTypes = args.Length == 1 ? Array.Empty<ITypeSymbol>() : args.Take(args.Length - 1).ToArray();
             return true;
         }
 

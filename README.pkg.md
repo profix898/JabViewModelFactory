@@ -1,8 +1,11 @@
 # Jab.ViewModelFactory
 
-Source generator, analyzers, and code fixes for reflection-free View-first MVVM with [Jab](https://github.com/pakrym/jab).
+Source generator, analyzers, and code fixes for reflection-free View-first MVVM
+with [Jab](https://github.com/pakrym/jab).
 
-Views request `Func<..., TViewModel>` (or a custom delegate); VMF generates the factory and validates the Jab registrations at build time. Use partial **class** hosts for the simple model or partial **interface** modules for feature-oriented solutions.
+Views request `Func<..., TViewModel>` (or a custom delegate); VMF generates the factory and validates the Jab
+registrations at build time. Use partial **class** hosts for the simple model or partial **interface** modules for
+feature-oriented solutions.
 
 Install Jab separately: `dotnet add package Jab --version 0.12.0`.
 

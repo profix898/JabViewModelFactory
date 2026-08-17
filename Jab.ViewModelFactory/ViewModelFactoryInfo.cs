@@ -91,15 +91,15 @@ internal sealed class ViewModelFactoryInfo
 
     private static ImmutableArray<IParameterSymbol> GetInjectedParameters(INamedTypeSymbol viewModel, ImmutableArray<ITypeSymbol> runtimeTypes)
     {
-        var candidates = viewModel.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public)
-                                  .Where(c => c.Parameters.Length >= runtimeTypes.Length)
+        var candidates = viewModel.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).Where(c => c.Parameters.Length >= runtimeTypes.Length)
                                   .Where(c => ParameterPrefixMatches(c, runtimeTypes)).ToArray();
 
         if (candidates.Length == 0)
             return default(ImmutableArray<IParameterSymbol>);
 
         var preferred = candidates.Where(c => c.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == InjectionConstructorAttribute)).ToArray();
-        var chosen = preferred.Length == 1 ? preferred[0] : preferred.Length == 0 && candidates.Length == 1 ? candidates[0] : null;
+        var chosen = preferred.Length == 1 ? preferred[0] :
+            preferred.Length == 0 && candidates.Length == 1 ? candidates[0] : null;
         if (chosen is null)
             return default(ImmutableArray<IParameterSymbol>);
 
@@ -116,14 +116,11 @@ internal sealed class ViewModelFactoryInfo
         return true;
     }
 
-    private static string FormatType(ITypeSymbol type)
-    {
-        return type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-    }
+    private static string FormatType(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
     /// <summary>
     /// Checks if a method symbol matches this factory's expected signature.
-    /// Class hosts use partial definitions; interface modules use concrete static methods (Jab calls them directly).
+    /// Class and interface hosts both use user-written partial definitions so Jab can resolve Factory=nameof.
     /// </summary>
     public bool MatchesMethod(IMethodSymbol method)
     {
@@ -136,9 +133,7 @@ internal sealed class ViewModelFactoryInfo
         if (method.DeclaredAccessibility != Accessibility.Public || method.Arity != 0 || method.RefKind != RefKind.None)
             return false;
 
-        // Class: user-written partial stub. Interface: generated (or hand-written) concrete static method.
-        var onInterface = method.ContainingType?.TypeKind == TypeKind.Interface;
-        if (!onInterface && !method.IsPartialDefinition)
+        if (!method.IsPartialDefinition)
             return false;
 
         if (method.Parameters.Length != InjectedParams.Length)
@@ -146,8 +141,7 @@ internal sealed class ViewModelFactoryInfo
 
         for (var i = 0; i < InjectedParams.Length; i++)
         {
-            if (method.Parameters[i].RefKind != InjectedParams[i].RefKind
-                || !SymbolEqualityComparer.Default.Equals(method.Parameters[i].Type, InjectedParams[i].Type))
+            if (method.Parameters[i].RefKind != InjectedParams[i].RefKind || !SymbolEqualityComparer.Default.Equals(method.Parameters[i].Type, InjectedParams[i].Type))
                 return false;
         }
 

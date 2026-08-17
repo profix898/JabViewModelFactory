@@ -23,8 +23,7 @@ internal static class InterfaceHostSupport
     /// <summary>
     /// True when the compilation's language version and target runtime can host static interface factories.
     /// </summary>
-    public static bool IsSupported(Compilation compilation, SyntaxTree? syntaxTree = null)
-        => SupportsLanguage(compilation, syntaxTree) && SupportsRuntime(compilation);
+    public static bool IsSupported(Compilation compilation, SyntaxTree? syntaxTree = null) => SupportsLanguage(compilation, syntaxTree) && SupportsRuntime(compilation);
 
     /// <summary>
     /// Language-version check only (C# 11+ effective).
@@ -46,8 +45,7 @@ internal static class InterfaceHostSupport
     {
         // Best signal: RuntimeFeature.DefaultImplementationsOfInterfaces (netcoreapp3.0+ / netstandard2.1+)
         var runtimeFeature = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.RuntimeFeature");
-        if (runtimeFeature is not null
-            && runtimeFeature.GetMembers("DefaultImplementationsOfInterfaces").Any(m => m is IFieldSymbol or IPropertySymbol))
+        if (runtimeFeature is not null && runtimeFeature.GetMembers("DefaultImplementationsOfInterfaces").Any(m => m is IFieldSymbol or IPropertySymbol))
             return true;
 
         // mscorlib / classic .NET Framework — no DIM

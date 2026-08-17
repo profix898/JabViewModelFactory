@@ -203,6 +203,7 @@ Large solutions can place each feature's View registrations and factories on a p
 [Transient<Func<ChatViewModel>>(Factory = nameof(CreateChatViewModel))]
 public partial interface IChatUIModule
 {
+    public static partial Func<ChatViewModel> CreateChatViewModel(IChatApi d0);
 }
 
 [ServiceProvider]
@@ -212,7 +213,7 @@ public partial class AppContainer
 }
 ```
 
-The generator emits a concrete `public static` factory on `IChatUIModule`; the app host only imports the module. This workflow requires **C# 11+** and a runtime with default interface members. Class hosts support **C# 9+**, using Jab's non-generic `typeof(...)` registrations below C# 11.
+The generator emits the matching `public static partial` implementation on `IChatUIModule`; the app host only imports the module. User-visible stubs are required so Jab can resolve `Factory = nameof(...)` (generators cannot see each other). This workflow requires **C# 11+** and a runtime with default interface members. Class hosts support **C# 9+**, using Jab's non-generic `typeof(...)` registrations below C# 11.
 
 See [DESIGN.md - Placement and host models](./DESIGN.md#placement-and-host-models) for the Jab rule behind this layout and the complete multi-project behavior.
 

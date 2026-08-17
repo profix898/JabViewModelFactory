@@ -1,57 +1,57 @@
 <Project>
-  <!-- GitInfo (SemVer) -->
-  <Target Name="GitInfo" BeforeTargets="MinVer">
-    <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" StandardOutputImportance="low">
-      <Output TaskParameter="ConsoleOutput" PropertyName="GitSHA"/>
-    </Exec>
-  </Target>
-  <PropertyGroup>
-    <MinVerMinimumMajorMinor>1.0</MinVerMinimumMajorMinor>
-    <MinVerDefaultPreReleaseIdentifiers>dev</MinVerDefaultPreReleaseIdentifiers>
-    <MinVerBuildMetadata Condition=" '$(Configuration)' == 'Debug' ">$(GitSHA)</MinVerBuildMetadata>
-    <MinVerVerbosity>normal</MinVerVerbosity>
-    <MinVerTagPrefix>v</MinVerTagPrefix>
-  </PropertyGroup>
-  <!-- Project Defaults  -->
-  <PropertyGroup>
-    <LangVersion>latest</LangVersion>
-    <Nullable>enable</Nullable>
-    <AnalysisLevel>latest</AnalysisLevel>
-    <ImplicitUsings>false</ImplicitUsings>
-    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
-  </PropertyGroup>
-  <!-- Assembly Info -->
-  <PropertyGroup>
-		<GitSHA>nogit</GitSHA>
-	</PropertyGroup>
-  <PropertyGroup>
-    <Product>Jab.ViewModelFactory</Product>
-    <Description>Source generator, analyzers, and code fixes for reflection-free View-first MVVM with Jab</Description>
-    <Authors>Thilo Viereck</Authors>
-    <Company></Company>
-    <Copyright>Copyright &#169; Thilo Viereck 2025-$([System.DateTime]::Now.ToString(`yyyy`))</Copyright>
-    <DefaultLanguage>en-US</DefaultLanguage>
-    <PackageIcon>Icon.png</PackageIcon>
-    <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/profix898/Jab.ViewModelFactory</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/profix898/Jab.ViewModelFactory</RepositoryUrl>
-    <PackageTags>jab;mvvm;source-generator;analyzer;dependency-injection</PackageTags>
-  </PropertyGroup>
-  <!-- Packaging -->
-  <!--<PropertyGroup Condition="'$(Configuration)' == 'Release'">-->
-  <PropertyGroup>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <GeneratePackageOnBuild Condition="'$(IsPackable)' != 'false'">true</GeneratePackageOnBuild>
+    <!-- GitInfo (SemVer) -->
+    <Target Name="GitInfo" BeforeTargets="MinVer">
+        <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" StandardOutputImportance="low">
+            <Output TaskParameter="ConsoleOutput" PropertyName="GitSHA"/>
+        </Exec>
+    </Target>
+    <PropertyGroup>
+        <MinVerMinimumMajorMinor>1.0</MinVerMinimumMajorMinor>
+        <MinVerDefaultPreReleaseIdentifiers>dev</MinVerDefaultPreReleaseIdentifiers>
+        <MinVerBuildMetadata Condition=" '$(Configuration)' == 'Debug' ">$(GitSHA)</MinVerBuildMetadata>
+        <MinVerVerbosity>normal</MinVerVerbosity>
+        <MinVerTagPrefix>v</MinVerTagPrefix>
+    </PropertyGroup>
+    <!-- Project Defaults  -->
+    <PropertyGroup>
+        <LangVersion>latest</LangVersion>
+        <Nullable>enable</Nullable>
+        <AnalysisLevel>latest</AnalysisLevel>
+        <ImplicitUsings>false</ImplicitUsings>
+        <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    </PropertyGroup>
+    <!-- Assembly Info -->
+    <PropertyGroup>
+        <GitSHA>nogit</GitSHA>
+    </PropertyGroup>
+    <PropertyGroup>
+        <Product>Jab.ViewModelFactory</Product>
+        <Description>Source generator, analyzers, and code fixes for reflection-free View-first MVVM with Jab</Description>
+        <Authors>Thilo Viereck</Authors>
+        <Company></Company>
+        <Copyright>Copyright &#169; Thilo Viereck 2025-$([System.DateTime]::Now.ToString(`yyyy`))</Copyright>
+        <DefaultLanguage>en-US</DefaultLanguage>
+        <PackageIcon>Icon.png</PackageIcon>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <PackageProjectUrl>https://github.com/profix898/Jab.ViewModelFactory</PackageProjectUrl>
+        <RepositoryUrl>https://github.com/profix898/Jab.ViewModelFactory</RepositoryUrl>
+        <PackageTags>jab;mvvm;source-generator;analyzer;dependency-injection</PackageTags>
+    </PropertyGroup>
+    <!-- Packaging -->
+    <!--<PropertyGroup Condition="'$(Configuration)' == 'Release'">-->
+    <PropertyGroup>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <GeneratePackageOnBuild Condition="'$(IsPackable)' != 'false'">true</GeneratePackageOnBuild>
 
-    <!--<IncludeSymbols>true</IncludeSymbols>
-    	<SymbolPackageFormat>snupkg</SymbolPackageFormat>-->
-    <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)'))</RepoRoot>
-    <PackageOutputPath>$(RepoRoot)Build\$(Configuration)\Packages\</PackageOutputPath>
-  </PropertyGroup>
-  <!-- NuGet Assets -->
-  <ItemGroup>
-    <None Include="$(RepoRoot)Icon.png" Pack="true" Visible="false" PackagePath="" Condition="Exists('$(RepoRoot)Icon.png')" />
-    <None Include="$(RepoRoot)README.pkg.md" Pack="true" Visible="false" PackagePath="README.md" Condition="Exists('$(RepoRoot)README.pkg.md')" />
-  </ItemGroup>
+        <!--<IncludeSymbols>true</IncludeSymbols>
+            <SymbolPackageFormat>snupkg</SymbolPackageFormat>-->
+        <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)'))</RepoRoot>
+        <PackageOutputPath>$(RepoRoot)Build\$(Configuration)\Packages\</PackageOutputPath>
+    </PropertyGroup>
+    <!-- NuGet Assets -->
+    <ItemGroup>
+        <None Include="$(RepoRoot)Icon.png" Pack="true" Visible="false" PackagePath="" Condition="Exists('$(RepoRoot)Icon.png')"/>
+        <None Include="$(RepoRoot)README.pkg.md" Pack="true" Visible="false" PackagePath="README.md" Condition="Exists('$(RepoRoot)README.pkg.md')"/>
+    </ItemGroup>
 </Project>

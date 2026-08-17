@@ -190,14 +190,14 @@ This placement rule is the foundation for both class hosts and interface modules
 - Splits ViewModel constructor parameters into:
   - **runtime/custom arguments** supplied when the View invokes the delegate,
   - **injected arguments** supplied by Jab to the generated factory method.
-- Emits partial implementations on class hosts and concrete static methods on eligible interface modules.
+- Emits partial implementations on class hosts and eligible interface modules.
 - Emits factories only on hosts that register the corresponding View locally.
 - Suppresses invalid generation when class stubs are missing or callable signatures collide.
 
 ### 2. Analyzer
 
 - **JVMF001:** View with a factory-delegate parameter is not registered.
-- **JVMF002:** Registered View is missing the exact delegate registration, factory name, and/or class partial stub.
+- **JVMF002:** Registered View is missing the exact delegate registration, factory name, and/or partial stub.
 - **JVMF003:** No public ViewModel constructor matches the runtime prefix.
 - **JVMF004:** Multiple ViewModel constructors match and are not uniquely disambiguated.
 - **JVMF005:** VMF registrations are on a non-preferred provider.
@@ -211,8 +211,7 @@ Diagnostics carry semantic information used by code fixes and are reported at so
 - **AddViewModelRegistrationFixProvider** for JVMF002:
   - inserts the exact `Func` or custom delegate registration,
   - offers `Transient`, `Scoped`, and `Singleton`, with the View lifetime first,
-  - adds a matching partial definition for class hosts,
-  - adds attributes only for interface hosts.
+  - adds a matching partial definition for class and interface hosts.
 - **AddViewRegistrationFixProvider** for JVMF001:
   - registers the View and its delegate factory on the preferred host,
   - uses generic Jab attributes on C# 11+ and `typeof(...)` syntax below C# 11.
@@ -321,15 +320,16 @@ Feature-oriented solutions can offload registrations and factories to a partial 
 [Transient<Func<ChatViewModel>>(Factory = nameof(CreateChatViewModel))]
 public partial interface IChatUIModule
 {
+    public static partial Func<ChatViewModel> CreateChatViewModel(IChatApi d0);
 }
 ```
 
-Jab.ViewModelFactory emits a concrete static method, not a partial method:
+Jab.ViewModelFactory emits the matching partial implementation:
 
 ```csharp
 public partial interface IChatUIModule
 {
-    public static Func<ChatViewModel> CreateChatViewModel(IChatApi d0)
+    public static partial Func<ChatViewModel> CreateChatViewModel(IChatApi d0)
     {
         return () => new ChatViewModel(d0);
     }
@@ -494,7 +494,7 @@ The explicit target is authoritative. In large solutions, same-project interface
 JVMF005 reports registrations on a non-preferred host. Its code fix moves the affected View and delegate registrations to the selected host:
 
 - class destination: attributes plus matching partial definitions,
-- interface destination: attributes only; the generator provides concrete static methods,
+- interface destination: attributes plus matching partial definitions,
 - source class definitions are removed after their registrations move,
 - destination validity is checked before source edits are applied.
 
@@ -506,8 +506,8 @@ Fix All is intentionally unavailable because multiple cross-document moves can e
 
 | ID          | Severity | Meaning                                                                                | Code-fix behavior                                                                            |
 | ----------- | -------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| **JVMF001** | Error    | A View requests a factory delegate but is not registered                               | Adds the View and delegate registration to the preferred host; adds a class stub when needed |
-| **JVMF002** | Error    | A registered View lacks the exact delegate registration/factory name and/or class stub | Adds the missing registration and class stub; interface hosts receive attributes only        |
+| **JVMF001** | Error    | A View requests a factory delegate but is not registered                               | Adds the View and delegate registration to the preferred host; adds a partial stub           |
+| **JVMF002** | Error    | A registered View lacks the exact delegate registration/factory name and/or stub       | Adds the missing registration and partial stub                                               |
 | **JVMF003** | Error    | No public ViewModel constructor matches the runtime prefix                             | Align the delegate arguments and constructor prefix                                          |
 | **JVMF004** | Error    | Constructor selection is ambiguous                                                     | Offers `[InjectionConstructor]` on the chosen constructor                                    |
 | **JVMF005** | Info     | VMF registrations are on a non-preferred host                                          | Moves one source host to its preferred destination                                           |

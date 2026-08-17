@@ -18,9 +18,9 @@ namespace Jab.ViewModelFactory;
 /// service provider or module.
 /// </summary>
 /// <remarks>
-/// Host selection uses <see cref="ProviderSelection"/>:
+/// Host selection uses <see cref="ProviderSelection" />:
 /// <c>[ViewModelFactoryTarget]</c>, same project, interface modules, name hint, then folder proximity.
-/// Also adds the ViewModel <c>Func</c> registration and (for class hosts) partial stub when resolvable.
+/// Also adds the ViewModel <c>Func</c> registration and partial stub when resolvable.
 /// </remarks>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AddViewRegistrationFixProvider))]
 [Shared]
@@ -125,7 +125,7 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
 
     /// <summary>
     /// Adds view (+ optional Func factory) registration to a class or interface module.
-    /// Class hosts also get a partial factory stub; interface modules rely on VMF-generated static methods.
+    /// Both hosts get a user-visible partial factory stub so Jab can resolve Factory=nameof.
     /// </summary>
     private static async Task<Solution> AddViewRegistrationAsync(Document providerDocument, string providerTypeName, string viewFullName, string viewShortName,
                                                                  ViewModelRegistrationInfo? viewModelInfo, string lifetime, CancellationToken cancellationToken)
@@ -136,12 +136,11 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
 
         var classDecl = root.DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault(c => c.Identifier.Text == providerTypeName);
         var ifaceDecl = root.DescendantNodes().OfType<InterfaceDeclarationSyntax>().FirstOrDefault(c => c.Identifier.Text == providerTypeName);
-        TypeDeclarationSyntax? providerDecl = classDecl ?? (TypeDeclarationSyntax?) ifaceDecl;
+        var providerDecl = classDecl ?? (TypeDeclarationSyntax?) ifaceDecl;
 
         if (providerDecl is null)
             return providerDocument.Project.Solution;
 
-        var isInterface = ifaceDecl is not null;
         var useGenericAttributes = providerDocument.Project.ParseOptions is CSharpParseOptions parseOptions
                                    && parseOptions.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp11;
 
@@ -168,14 +167,13 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
         else
             newLists = existingLists.Add(viewAttrList);
 
-        TypeDeclarationSyntax updatedProvider = providerDecl.WithAttributeLists(newLists);
+        var updatedProvider = providerDecl.WithAttributeLists(newLists);
 
         // Ensure partial so VMF can emit factories (especially interface modules)
         if (!updatedProvider.Modifiers.Any(m => m.IsKind(SyntaxKind.PartialKeyword)))
             updatedProvider = updatedProvider.AddModifiers(SyntaxFactory.Token(SyntaxKind.PartialKeyword));
 
-        // Class hosts need a partial stub; interface modules get a full static method from the generator
-        if (viewModelInfo is not null && !isInterface)
+        if (viewModelInfo is not null)
         {
             var stub = CreatePartialMethodStub(viewModelInfo);
             if (stub is not null)
@@ -192,9 +190,7 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
         var arguments = new List<AttributeArgumentSyntax>();
         NameSyntax name;
         if (useGenericAttributes)
-        {
             name = SyntaxFactory.ParseName($"global::Jab.{lifetime}<{typeName}>");
-        }
         else
         {
             name = SyntaxFactory.ParseName($"global::Jab.{lifetime}");
@@ -203,13 +199,10 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
 
         if (factoryName is not null)
         {
-            arguments.Add(SyntaxFactory.AttributeArgument(SyntaxFactory.NameEquals("Factory"), null,
-                                                           SyntaxFactory.ParseExpression($"nameof({factoryName})")));
+            arguments.Add(SyntaxFactory.AttributeArgument(SyntaxFactory.NameEquals("Factory"), null, SyntaxFactory.ParseExpression($"nameof({factoryName})")));
         }
 
-        return arguments.Count == 0
-                   ? SyntaxFactory.Attribute(name)
-                   : SyntaxFactory.Attribute(name, SyntaxFactory.AttributeArgumentList(SyntaxFactory.SeparatedList(arguments)));
+        return arguments.Count == 0 ? SyntaxFactory.Attribute(name) : SyntaxFactory.Attribute(name, SyntaxFactory.AttributeArgumentList(SyntaxFactory.SeparatedList(arguments)));
     }
 
     /// <summary>
@@ -224,8 +217,7 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
 
         return SyntaxFactory.MethodDeclaration(SyntaxFactory.ParseTypeName(info.FuncType), info.FactoryName)
                             .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword), SyntaxFactory.Token(SyntaxKind.StaticKeyword),
-                                                                   SyntaxFactory.Token(SyntaxKind.PartialKeyword)))
-                            .WithParameterList(parameters)
+                                                                   SyntaxFactory.Token(SyntaxKind.PartialKeyword))).WithParameterList(parameters)
                             .WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken));
     }
 

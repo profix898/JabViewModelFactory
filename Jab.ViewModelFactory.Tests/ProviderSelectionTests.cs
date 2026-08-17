@@ -28,20 +28,20 @@ public class ProviderSelectionTests
     {
         // Two assemblies: view+module in FeatureAsm, class host in AppAsm
         const string featureSrc = """
-            using System;
-            using Jab;
-            namespace Feature;
-            public class MainViewModel { public MainViewModel() { } }
-            public class MainView { public MainView(System.Func<MainViewModel> f) { } }
-            [ServiceProviderModule]
-            public partial interface IFeatureUi { }
-            """;
+                                  using System;
+                                  using Jab;
+                                  namespace Feature;
+                                  public class MainViewModel { public MainViewModel() { } }
+                                  public class MainView { public MainView(System.Func<MainViewModel> f) { } }
+                                  [ServiceProviderModule]
+                                  public partial interface IFeatureUi { }
+                                  """;
         const string appSrc = """
-            using Jab;
-            namespace App;
-            [ServiceProvider]
-            public partial class AppContainer { }
-            """;
+                              using Jab;
+                              namespace App;
+                              [ServiceProvider]
+                              public partial class AppContainer { }
+                              """;
 
         var feature = CreateCompilation(featureSrc, "FeatureAsm");
         var app = CreateCompilation(appSrc, "AppAsm");
@@ -64,17 +64,17 @@ public class ProviderSelectionTests
     public void SelectPreferredSymbolForView_TargetBeatsSameAssembly()
     {
         const string source = """
-            using System;
-            using Jab;
-            using Jab.ViewModelFactory;
-            namespace Feature;
-            public class MainView { public MainView(System.Func<object> f) { } }
-            [ServiceProviderModule]
-            public partial interface ILocal { }
-            [ServiceProvider]
-            [ViewModelFactoryTarget]
-            public partial class RootHost { }
-            """;
+                              using System;
+                              using Jab;
+                              using Jab.ViewModelFactory;
+                              namespace Feature;
+                              public class MainView { public MainView(System.Func<object> f) { } }
+                              [ServiceProviderModule]
+                              public partial interface ILocal { }
+                              [ServiceProvider]
+                              [ViewModelFactoryTarget]
+                              public partial class RootHost { }
+                              """;
 
         var compilation = CreateCompilation(source, "OneAsm");
         var generator = new JabViewModelFactoryGenerator();
@@ -98,12 +98,12 @@ public class ProviderSelectionTests
     public void SelectPreferredSymbol_PrefersInterfaceWhenNoTarget()
     {
         const string source = """
-            using Jab;
-            [ServiceProviderModule]
-            public partial interface IUiModule { }
-            [ServiceProvider]
-            public partial class AppContainer { }
-            """;
+                              using Jab;
+                              [ServiceProviderModule]
+                              public partial interface IUiModule { }
+                              [ServiceProvider]
+                              public partial class AppContainer { }
+                              """;
 
         var compilation = CreateCompilation(source, "T");
         Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
@@ -121,18 +121,18 @@ public class ProviderSelectionTests
     public void SelectPreferredSymbol_ClassOnly_WhenInterfacesDisallowed()
     {
         const string source = """
-            using Jab;
-            [ServiceProviderModule]
-            public partial interface IUiModule { }
-            [ServiceProvider]
-            public partial class AppContainer { }
-            """;
+                              using Jab;
+                              [ServiceProviderModule]
+                              public partial interface IUiModule { }
+                              [ServiceProvider]
+                              public partial class AppContainer { }
+                              """;
 
         var compilation = CreateCompilation(source, "T");
         var iface = compilation.GetTypeByMetadataName("IUiModule")!;
         var cls = compilation.GetTypeByMetadataName("AppContainer")!;
 
-        var preferred = ProviderSelection.SelectPreferredSymbol([iface, cls], "UI", allowInterfaceHosts: false);
+        var preferred = ProviderSelection.SelectPreferredSymbol([iface, cls], "UI", false);
         Assert.NotNull(preferred);
         Assert.Equal("AppContainer", preferred!.Name);
     }
@@ -140,32 +140,30 @@ public class ProviderSelectionTests
     [Fact]
     public void InterfaceHostSupport_RequiresCSharp11AndDim()
     {
-        var modern = CreateCompilation("class C {}", "M", LanguageVersion.CSharp12, dimRuntime: true);
+        var modern = CreateCompilation("class C {}", "M");
         Assert.True(InterfaceHostSupport.IsSupported(modern));
 
-        var oldLang = CreateCompilation("class C {}", "O", LanguageVersion.CSharp10, dimRuntime: true);
+        var oldLang = CreateCompilation("class C {}", "O", LanguageVersion.CSharp10);
         Assert.False(InterfaceHostSupport.IsSupported(oldLang));
     }
 
-    private static Compilation CreateCompilation(string source, string assemblyName, LanguageVersion languageVersion = LanguageVersion.CSharp12,
-                                                 bool dimRuntime = true)
+    private static Compilation CreateCompilation(string source, string assemblyName, LanguageVersion languageVersion = LanguageVersion.CSharp12, bool dimRuntime = true)
     {
         var refs = new[]
         {
-            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(Attribute).Assembly.Location),
-            MetadataReference.CreateFromFile(Assembly.Load("System.Runtime").Location),
+            MetadataReference.CreateFromFile(typeof(object).Assembly.Location), MetadataReference.CreateFromFile(typeof(Attribute).Assembly.Location),
+            MetadataReference.CreateFromFile(Assembly.Load("System.Runtime").Location)
         };
 
         var jabStubs = """
-            namespace Jab
-            {
-                [System.AttributeUsage(System.AttributeTargets.Class)]
-                public sealed class ServiceProviderAttribute : System.Attribute { }
-                [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Interface)]
-                public sealed class ServiceProviderModuleAttribute : System.Attribute { }
-            }
-            """;
+                       namespace Jab
+                       {
+                           [System.AttributeUsage(System.AttributeTargets.Class)]
+                           public sealed class ServiceProviderAttribute : System.Attribute { }
+                           [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Interface)]
+                           public sealed class ServiceProviderModuleAttribute : System.Attribute { }
+                       }
+                       """;
 
         var parse = new CSharpParseOptions(languageVersion);
         return CSharpCompilation.Create(assemblyName, [CSharpSyntaxTree.ParseText(source, parse), CSharpSyntaxTree.ParseText(jabStubs, parse)], refs,
