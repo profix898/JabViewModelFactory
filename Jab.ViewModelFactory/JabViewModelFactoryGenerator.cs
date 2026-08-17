@@ -72,26 +72,6 @@ public sealed class JabViewModelFactoryGenerator : IIncrementalGenerator
 
     #endregion
 
-    #region Type Formatting
-
-    /// <summary>
-    /// Formats a type symbol using Jab's naming convention.
-    /// </summary>
-    /// <remarks>
-    /// <list type="bullet">
-    /// <item><description><c>System.*</c> types retain the <c>global::</c> prefix (e.g., <c>global::System.Guid</c>)</description></item>
-    /// <item><description>Other types use fully qualified names without <c>global::</c> (e.g., <c>MyApp.ViewModels.MainViewModel</c>)</description></item>
-    /// </list>
-    /// </remarks>
-    private static string FormatType(ITypeSymbol type)
-    {
-        var fullyQualified = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-
-        return fullyQualified;
-    }
-
-    #endregion
-
     #region Constants
 
     private const string ServiceProviderAttribute = "Jab.ServiceProviderAttribute";
@@ -221,6 +201,29 @@ public sealed class JabViewModelFactoryGenerator : IIncrementalGenerator
 
     private static string SanitizeHintName(string hintName) => hintName.Replace('/', '_').Replace('\\', '_').Replace(':', '_');
 
+    private static string FormatLambdaSignature(ITypeSymbol[] runtimeTypes, string? contextNamespace)
+    {
+        if (runtimeTypes.Length == 0)
+            return "()";
+
+        var parts = new string[runtimeTypes.Length];
+        for (var i = 0; i < runtimeTypes.Length; i++)
+            parts[i] = $"{GeneratedTypeName.Format(runtimeTypes[i], contextNamespace)} a{i}";
+
+        return $"({String.Join(", ", parts)})";
+    }
+
+    private static string FormatCtorCallArgs(int runtimeCount, int injectedCount)
+    {
+        var parts = new string[runtimeCount + injectedCount];
+        for (var i = 0; i < runtimeCount; i++)
+            parts[i] = $"a{i}";
+        for (var j = 0; j < injectedCount; j++)
+            parts[runtimeCount + j] = $"d{j}";
+
+        return String.Join(", ", parts);
+    }
+
     /// <summary>
     /// Generates factory method source for a class or interface container.
     /// </summary>
@@ -256,12 +259,18 @@ public sealed class JabViewModelFactoryGenerator : IIncrementalGenerator
         {
             var spec = specList[i];
             var factoryName = FactoryNaming.FormatFactoryName(factoryNameFormat, spec.ViewModelShortName);
+            var ns = container.Namespace;
+            var viewModelName = GeneratedTypeName.Format(spec.ViewModel, ns);
+            var funcReturnType = GeneratedTypeName.FormatFunc(spec.DelegateType, ns);
+            var injectedSignature = GeneratedTypeName.FormatInjectedSignature(spec.InjectedParams, ns);
+            var lambdaSignature = FormatLambdaSignature(spec.RuntimeTypes, ns);
+            var ctorCallArgs = FormatCtorCallArgs(spec.RuntimeTypes.Length, spec.InjectedParams.Length);
 
             sb.Append("    /// <summary>Factory method for <see cref=\"").Append(spec.ViewModelDisplayName).AppendLine("\"/>.</summary>");
-            sb.Append("    ").Append(methodModifiers).Append(' ').Append(spec.FuncReturnType).Append(' ').Append(factoryName).Append('(').Append(spec.InjectedSignature)
+            sb.Append("    ").Append(methodModifiers).Append(' ').Append(funcReturnType).Append(' ').Append(factoryName).Append('(').Append(injectedSignature)
               .AppendLine(")");
             sb.AppendLine("    {");
-            sb.Append("        return ").Append(spec.LambdaSignature).Append(" => new ").Append(spec.ViewModelFullName).Append('(').Append(spec.CtorCallArgs).AppendLine(");");
+            sb.Append("        return ").Append(lambdaSignature).Append(" => new ").Append(viewModelName).Append('(').Append(ctorCallArgs).AppendLine(");");
             sb.AppendLine("    }");
 
             if (i < specList.Count - 1)
@@ -467,42 +476,8 @@ public sealed class JabViewModelFactoryGenerator : IIncrementalGenerator
     /// </summary>
     private static ViewSpec BuildViewSpec(INamedTypeSymbol viewType, INamedTypeSymbol viewModel, ITypeSymbol[] runtimeTypes, ImmutableArray<IParameterSymbol> injectedParams,
                                           INamedTypeSymbol delegateType)
-    {
-        var runtimeSigParts = new List<string>(runtimeTypes.Length);
-        var callParts = new List<string>(runtimeTypes.Length + injectedParams.Length);
-        var injectedSigParts = new List<string>(injectedParams.Length);
-
-        for (var i = 0; i < runtimeTypes.Length; i++)
-        {
-            var typeName = FormatType(runtimeTypes[i]);
-            runtimeSigParts.Add($"{typeName} a{i}");
-            callParts.Add($"a{i}");
-        }
-
-        for (var j = 0; j < injectedParams.Length; j++)
-        {
-            var typeName = FormatType(injectedParams[j].Type);
-            injectedSigParts.Add($"{typeName} d{j}");
-            callParts.Add($"d{j}");
-        }
-
-        // Return type: System.Func<...> or custom delegate type name
-        string funcReturnType;
-        if (DelegateTypeHelper.IsSystemFunc(delegateType))
-        {
-            var funcTypeArgs = runtimeTypes.Select(FormatType).ToList();
-            funcTypeArgs.Add(FormatType(viewModel));
-            funcReturnType = $"global::System.Func<{String.Join(", ", funcTypeArgs)}>";
-        }
-        else
-            funcReturnType = FormatType(delegateType);
-
-        var lambdaSig = runtimeSigParts.Count == 0 ? "()" : $"({String.Join(", ", runtimeSigParts)})";
-
-        return new ViewSpec(viewType.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat), viewModel.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat),
-                            viewModel.ToDisplayString(), FormatType(viewModel), viewModel.Name, String.Join(", ", injectedSigParts), String.Join(", ", callParts), funcReturnType,
-                            lambdaSig, delegateType, injectedParams);
-    }
+        => new(viewType.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat), viewModel.ToDisplayString(), viewModel.Name, viewModel, delegateType, runtimeTypes,
+               injectedParams);
 
     #endregion
 
@@ -553,52 +528,30 @@ public sealed class JabViewModelFactoryGenerator : IIncrementalGenerator
     /// </summary>
     private sealed class ViewSpec
     {
-        public ViewSpec(string viewMetadataName, string viewModelMetadataName, string viewModelDisplayName, string viewModelFullName, string viewModelShortName,
-                        string injectedSignature, string ctorCallArgs, string funcReturnType, string lambdaSignature, INamedTypeSymbol delegateType,
-                        ImmutableArray<IParameterSymbol> injectedParams)
+        public ViewSpec(string viewMetadataName, string viewModelDisplayName, string viewModelShortName, INamedTypeSymbol viewModel, INamedTypeSymbol delegateType,
+                        ITypeSymbol[] runtimeTypes, ImmutableArray<IParameterSymbol> injectedParams)
         {
             ViewMetadataName = viewMetadataName;
-            ViewModelMetadataName = viewModelMetadataName;
             ViewModelDisplayName = viewModelDisplayName;
-            ViewModelFullName = viewModelFullName;
             ViewModelShortName = viewModelShortName;
-            InjectedSignature = injectedSignature;
-            CtorCallArgs = ctorCallArgs;
-            FuncReturnType = funcReturnType;
-            LambdaSignature = lambdaSignature;
+            ViewModel = viewModel;
             DelegateType = delegateType;
+            RuntimeTypes = runtimeTypes;
             InjectedParams = injectedParams;
         }
 
-        /// <summary>Arguments to pass to the ViewModel constructor.</summary>
-        public string CtorCallArgs { get; }
-
         public INamedTypeSymbol DelegateType { get; }
-
-        /// <summary>Return type of the factory (Func&lt;...&gt; or custom delegate).</summary>
-        public string FuncReturnType { get; }
 
         public ImmutableArray<IParameterSymbol> InjectedParams { get; }
 
-        /// <summary>Parameters for the factory method (DI-injected dependencies).</summary>
-        public string InjectedSignature { get; }
+        public ITypeSymbol[] RuntimeTypes { get; }
 
-        /// <summary>Lambda parameter signature (e.g., "(global::System.Guid a0)").</summary>
-        public string LambdaSignature { get; }
+        public INamedTypeSymbol ViewModel { get; }
 
-        /// <summary>Stable identifier for the view type (for registration matching).</summary>
         public string ViewMetadataName { get; }
 
-        /// <summary>Human-readable ViewModel name for comments.</summary>
         public string ViewModelDisplayName { get; }
 
-        /// <summary>Fully qualified ViewModel name for code generation.</summary>
-        public string ViewModelFullName { get; }
-
-        /// <summary>Stable identifier for deduplication (metadata name).</summary>
-        public string ViewModelMetadataName { get; }
-
-        /// <summary>Short ViewModel type name for factory naming.</summary>
         public string ViewModelShortName { get; }
 
         public string GetFactoryMethodKey(string factoryName) => CreateMethodKey(factoryName, DelegateType, InjectedParams);

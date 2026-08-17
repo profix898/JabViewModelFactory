@@ -71,8 +71,7 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
         if (preferred is null)
             return;
 
-        var viewFullName = viewSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        var viewShortName = viewSymbol.Name;
+        var viewFullName = viewSymbol.ToDisplayString();
         var providerDisplayName = preferred.DisplayName;
 
         // Offer Transient as default, but also Scoped and Singleton options.
@@ -80,7 +79,7 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
         {
             var title = viewModelInfo is not null ? $"Register view + ViewModel as {lifetime} in {providerDisplayName}" : $"Register view as {lifetime} in {providerDisplayName}";
 
-            var action = CodeAction.Create(title, ct => AddViewRegistrationAsync(preferred.Document, preferred.ClassName, viewFullName, viewShortName, viewModelInfo, lifetime, ct),
+            var action = CodeAction.Create(title, ct => AddViewRegistrationAsync(preferred.Document, preferred.ClassName, viewSymbol, viewModelInfo, lifetime, ct),
                                            $"AddView{lifetime}Registration_{viewFullName}");
 
             context.RegisterCodeFix(action, diagnostic);
@@ -116,7 +115,7 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
                 if (factoryInfo is null)
                     continue;
 
-                return new ViewModelRegistrationInfo(viewModel.Name, factoryInfo.FuncTypeDisplay, factoryInfo.InjectedSignature, factoryInfo.FactoryName);
+                return new ViewModelRegistrationInfo(factoryInfo);
             }
         }
 
@@ -127,7 +126,7 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
     /// Adds view (+ optional Func factory) registration to a class or interface module.
     /// Both hosts get a user-visible partial factory stub so Jab can resolve Factory=nameof.
     /// </summary>
-    private static async Task<Solution> AddViewRegistrationAsync(Document providerDocument, string providerTypeName, string viewFullName, string viewShortName,
+    private static async Task<Solution> AddViewRegistrationAsync(Document providerDocument, string providerTypeName, INamedTypeSymbol viewSymbol,
                                                                  ViewModelRegistrationInfo? viewModelInfo, string lifetime, CancellationToken cancellationToken)
     {
         var root = await providerDocument.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
@@ -143,9 +142,12 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
 
         var useGenericAttributes = providerDocument.Project.ParseOptions is CSharpParseOptions parseOptions
                                    && parseOptions.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp11;
+        var hasUsingJab = GeneratedTypeName.HasUsing(root as CompilationUnitSyntax, "Jab");
+        var contextNamespace = GeneratedTypeName.GetContainingNamespace(providerDecl);
+        var viewTypeName = GeneratedTypeName.Format(viewSymbol, contextNamespace);
 
         // Build the view attribute: [Transient<ViewType>] or [Lifetime<ViewType>]
-        var viewAttr = CreateLifetimeAttribute(lifetime, viewFullName, null, useGenericAttributes);
+        var viewAttr = CreateLifetimeAttribute(lifetime, viewTypeName, null, useGenericAttributes, hasUsingJab);
 
         var existingLists = providerDecl.AttributeLists;
         var insertIndex = FindInsertionIndex(existingLists);
@@ -154,7 +156,8 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
 
         if (viewModelInfo is not null)
         {
-            var viewModelAttr = CreateLifetimeAttribute(lifetime, viewModelInfo.FuncType, viewModelInfo.FactoryName, useGenericAttributes);
+            var viewModelAttr = CreateLifetimeAttribute(lifetime, viewModelInfo.Factory.FormatFunc(contextNamespace), viewModelInfo.Factory.FactoryName, useGenericAttributes,
+                                                       hasUsingJab);
 
             viewAttrList = SyntaxFactory.AttributeList(SyntaxFactory.SeparatedList(new[] { viewAttr, viewModelAttr }));
         }
@@ -175,7 +178,7 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
 
         if (viewModelInfo is not null)
         {
-            var stub = CreatePartialMethodStub(viewModelInfo);
+            var stub = CreatePartialMethodStub(viewModelInfo, contextNamespace);
             if (stub is not null)
                 updatedProvider = updatedProvider.AddMembers(stub);
         }
@@ -185,15 +188,16 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
         return providerDocument.Project.Solution.WithDocumentSyntaxRoot(providerDocument.Id, newRoot);
     }
 
-    private static AttributeSyntax CreateLifetimeAttribute(string lifetime, string typeName, string? factoryName, bool useGenericAttributes)
+    private static AttributeSyntax CreateLifetimeAttribute(string lifetime, string typeName, string? factoryName, bool useGenericAttributes, bool hasUsingJab)
     {
         var arguments = new List<AttributeArgumentSyntax>();
+        var jabName = GeneratedTypeName.FormatJabAttribute(lifetime, hasUsingJab);
         NameSyntax name;
         if (useGenericAttributes)
-            name = SyntaxFactory.ParseName($"global::Jab.{lifetime}<{typeName}>");
+            name = SyntaxFactory.ParseName($"{jabName}<{typeName}>");
         else
         {
-            name = SyntaxFactory.ParseName($"global::Jab.{lifetime}");
+            name = SyntaxFactory.ParseName(jabName);
             arguments.Add(SyntaxFactory.AttributeArgument(SyntaxFactory.TypeOfExpression(SyntaxFactory.ParseTypeName(typeName))));
         }
 
@@ -208,14 +212,12 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
     /// <summary>
     /// Creates a partial method stub for the ViewModel factory.
     /// </summary>
-    private static MethodDeclarationSyntax? CreatePartialMethodStub(ViewModelRegistrationInfo info)
+    private static MethodDeclarationSyntax? CreatePartialMethodStub(ViewModelRegistrationInfo info, string? contextNamespace)
     {
-        if (String.IsNullOrEmpty(info.FuncType))
-            return null;
+        var funcType = info.Factory.FormatFunc(contextNamespace);
+        var parameters = SyntaxFactory.ParseParameterList($"({info.Factory.FormatInjectedSignature(contextNamespace)})");
 
-        var parameters = SyntaxFactory.ParseParameterList($"({info.InjectedSignature})");
-
-        return SyntaxFactory.MethodDeclaration(SyntaxFactory.ParseTypeName(info.FuncType), info.FactoryName)
+        return SyntaxFactory.MethodDeclaration(SyntaxFactory.ParseTypeName(funcType), info.Factory.FactoryName)
                             .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword), SyntaxFactory.Token(SyntaxKind.StaticKeyword),
                                                                    SyntaxFactory.Token(SyntaxKind.PartialKeyword))).WithParameterList(parameters)
                             .WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken));
@@ -255,21 +257,12 @@ public sealed class AddViewRegistrationFixProvider : CodeFixProvider
     /// </summary>
     private sealed class ViewModelRegistrationInfo
     {
-        public ViewModelRegistrationInfo(string viewModelShortName, string funcType, string injectedSignature, string factoryName)
+        public ViewModelRegistrationInfo(ViewModelFactoryInfo factory)
         {
-            ViewModelShortName = viewModelShortName;
-            FuncType = funcType;
-            InjectedSignature = injectedSignature;
-            FactoryName = factoryName;
+            Factory = factory;
         }
 
-        public string FactoryName { get; }
-
-        public string FuncType { get; }
-
-        public string InjectedSignature { get; }
-
-        public string ViewModelShortName { get; }
+        public ViewModelFactoryInfo Factory { get; }
     }
 
     #endregion

@@ -47,7 +47,7 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
             return;
 
         var viewModelShort = properties.TryGetValue("viewModelShort", out var shortName) && !String.IsNullOrWhiteSpace(shortName) ? shortName! : viewModelFull!.Split('.').Last();
-        var funcType = properties.TryGetValue("funcType", out var ft) && !String.IsNullOrWhiteSpace(ft) ? ft! : $"global::System.Func<{viewModelFull}>";
+        var funcType = properties.TryGetValue("funcType", out var ft) && !String.IsNullOrWhiteSpace(ft) ? ft! : $"Func<{viewModelFull}>";
         var injectedSignature = properties.TryGetValue("injectedSignature", out var sig) ? sig ?? "" : "";
         var factoryFormat = FactoryNaming.GetFormat(context.Document.Project.AnalyzerOptions);
         var factoryName = properties.TryGetValue("factoryName", out var fn) && !String.IsNullOrWhiteSpace(fn)
@@ -83,19 +83,21 @@ public sealed class AddViewModelRegistrationFixProvider : CodeFixProvider
             return document;
 
         var updated = container;
+        var hasUsingJab = GeneratedTypeName.HasUsing(root as CompilationUnitSyntax, "Jab");
+        var jabName = GeneratedTypeName.FormatJabAttribute(lifetime, hasUsingJab);
         if (!hasAttribute)
         {
             AttributeSyntax attribute;
             var factoryArgument = SyntaxFactory.AttributeArgument(SyntaxFactory.NameEquals("Factory"), null, SyntaxFactory.ParseExpression($"nameof({factoryName})"));
             if (useGenericAttributes)
             {
-                attribute = SyntaxFactory.Attribute(SyntaxFactory.ParseName($"global::Jab.{lifetime}<{funcType}>"),
+                attribute = SyntaxFactory.Attribute(SyntaxFactory.ParseName($"{jabName}<{funcType}>"),
                                                     SyntaxFactory.AttributeArgumentList(SyntaxFactory.SingletonSeparatedList(factoryArgument)));
             }
             else
             {
                 var typeArgument = SyntaxFactory.AttributeArgument(SyntaxFactory.TypeOfExpression(SyntaxFactory.ParseTypeName(funcType)));
-                attribute = SyntaxFactory.Attribute(SyntaxFactory.ParseName($"global::Jab.{lifetime}"),
+                attribute = SyntaxFactory.Attribute(SyntaxFactory.ParseName(jabName),
                                                     SyntaxFactory.AttributeArgumentList(SyntaxFactory.SeparatedList(new[] { typeArgument, factoryArgument })));
             }
             var match = FindViewAttribute(updated, InferViewName(viewModelShort));

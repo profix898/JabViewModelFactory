@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -15,15 +14,13 @@ internal sealed class ViewModelFactoryInfo
     private const string InjectionConstructorAttribute = "Jab.ViewModelFactory.InjectionConstructorAttribute";
 
     private ViewModelFactoryInfo(INamedTypeSymbol viewModel, INamedTypeSymbol funcType, string factoryName, ImmutableArray<ITypeSymbol> runtimeTypes,
-                                 ImmutableArray<IParameterSymbol> injectedParams, string funcTypeDisplay, string injectedSignature)
+                                 ImmutableArray<IParameterSymbol> injectedParams)
     {
         ViewModel = viewModel;
         FuncType = funcType;
         FactoryName = factoryName;
         RuntimeTypes = runtimeTypes;
         InjectedParams = injectedParams;
-        FuncTypeDisplay = funcTypeDisplay;
-        InjectedSignature = injectedSignature;
     }
 
     /// <summary>The factory method name (e.g., CreateMainViewModel).</summary>
@@ -33,13 +30,17 @@ internal sealed class ViewModelFactoryInfo
     public INamedTypeSymbol FuncType { get; }
 
     /// <summary>The factory delegate type as a display string for attributes.</summary>
-    public string FuncTypeDisplay { get; }
+    public string FuncTypeDisplay => FormatFunc(null);
 
     /// <summary>Injected parameters from the ViewModel constructor (after runtime params).</summary>
     public ImmutableArray<IParameterSymbol> InjectedParams { get; }
 
     /// <summary>The injected parameter signature for the factory method (e.g., "ApiClient d0, ILogger d1").</summary>
-    public string InjectedSignature { get; }
+    public string InjectedSignature => FormatInjectedSignature(null);
+
+    public string FormatFunc(string? contextNamespace) => GeneratedTypeName.FormatFunc(FuncType, contextNamespace);
+
+    public string FormatInjectedSignature(string? contextNamespace) => GeneratedTypeName.FormatInjectedSignature(InjectedParams, contextNamespace);
 
     /// <summary>Runtime types passed to the factory delegate.</summary>
     public ImmutableArray<ITypeSymbol> RuntimeTypes { get; }
@@ -76,17 +77,7 @@ internal sealed class ViewModelFactoryInfo
             return null;
 
         var factoryName = FactoryNaming.CreateFactoryName(viewModel.Name, factoryNameFormat);
-        var funcTypeDisplay = funcType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-
-        var injectedSigParts = new List<string>(injectedParams.Length);
-        for (var i = 0; i < injectedParams.Length; i++)
-        {
-            var typeName = FormatType(injectedParams[i].Type);
-            injectedSigParts.Add($"{typeName} d{i}");
-        }
-        var injectedSignature = String.Join(", ", injectedSigParts);
-
-        return new ViewModelFactoryInfo(viewModel, funcType, factoryName, runtimeTypes, injectedParams, funcTypeDisplay, injectedSignature);
+        return new ViewModelFactoryInfo(viewModel, funcType, factoryName, runtimeTypes, injectedParams);
     }
 
     private static ImmutableArray<IParameterSymbol> GetInjectedParameters(INamedTypeSymbol viewModel, ImmutableArray<ITypeSymbol> runtimeTypes)
@@ -115,8 +106,6 @@ internal sealed class ViewModelFactoryInfo
         }
         return true;
     }
-
-    private static string FormatType(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
     /// <summary>
     /// Checks if a method symbol matches this factory's expected signature.

@@ -108,7 +108,6 @@ public sealed class MainViewModel
 ```
 
 5. **Let Jab.ViewModelFactory do its work**:
-
 - The analyzer reports that the registered View is missing its exact factory-delegate registration and class partial stub.
 - The code fix completes the container:
 
@@ -118,9 +117,7 @@ public sealed class MainViewModel
 [Transient<Func<MainViewModel>>(Factory = nameof(CreateMainViewModel))]
 public partial class AppContainer
 {
-    public static partial Func<MainViewModel> CreateMainViewModel(
-        ApiClient d0,
-        ILogger<MainViewModel> d1);
+    public static partial Func<MainViewModel> CreateMainViewModel(ApiClient d0, ILogger<MainViewModel> d1);
 }
 ```
 
@@ -129,9 +126,7 @@ public partial class AppContainer
 ```csharp
 public partial class AppContainer
 {
-    public static partial Func<MainViewModel> CreateMainViewModel(
-        ApiClient d0,
-        ILogger<MainViewModel> d1)
+    public static partial Func<MainViewModel> CreateMainViewModel(ApiClient d0, ILogger<MainViewModel> d1)
     {
         return () => new MainViewModel(d0, d1);
     }
@@ -171,9 +166,7 @@ The analyzer/code fix completes the registration and class stub:
 [Transient<Func<Guid, DetailViewModel>>(Factory = nameof(CreateDetailViewModel))]
 public partial class AppContainer
 {
-    public static partial Func<Guid, DetailViewModel> CreateDetailViewModel(
-        ApiClient d0,
-        ILogger<DetailViewModel> d1);
+    public static partial Func<Guid, DetailViewModel> CreateDetailViewModel(ApiClient d0, ILogger<DetailViewModel> d1);
 }
 ```
 
@@ -182,9 +175,7 @@ The generator emits the implementation:
 ```csharp
 public partial class AppContainer
 {
-    public static partial Func<Guid, DetailViewModel> CreateDetailViewModel(
-        ApiClient d0,
-        ILogger<DetailViewModel> d1)
+    public static partial Func<Guid, DetailViewModel> CreateDetailViewModel(ApiClient d0, ILogger<DetailViewModel> d1)
     {
         return (Guid a0) => new DetailViewModel(a0, d0, d1);
     }
@@ -219,24 +210,24 @@ See [DESIGN.md - Placement and host models](./DESIGN.md#placement-and-host-model
 
 ## Diagnostics at a Glance
 
-| ID | Meaning |
-|----|---------|
-| **JVMF001** | View with a factory delegate is not registered |
+| ID          | Meaning                                                                |
+| ----------- | ---------------------------------------------------------------------- |
+| **JVMF001** | View with a factory delegate is not registered                         |
 | **JVMF002** | Registered View is missing its delegate registration and/or class stub |
-| **JVMF003** | No ViewModel constructor matches the runtime argument prefix |
-| **JVMF004** | Multiple ViewModel constructors match |
-| **JVMF005** | Registrations are on a non-preferred host |
-| **JVMF006** | View and delegate registrations use different lifetimes |
-| **JVMF007** | Factory requests collide on the same C# method signature |
+| **JVMF003** | No ViewModel constructor matches the runtime argument prefix           |
+| **JVMF004** | Multiple ViewModel constructors match                                  |
+| **JVMF005** | Registrations are on a non-preferred host                              |
+| **JVMF006** | View and delegate registrations use different lifetimes                |
+| **JVMF007** | Factory requests collide on the same C# method signature               |
 
 Full behavior and fixes: [DESIGN.md - Diagnostics and code fixes](./DESIGN.md#diagnostics-and-code-fixes).
 
 ## Configuration
 
-| Property | Default | Purpose |
-|----------|---------|---------|
-| `Jab.ViewModelFactory_PreferredProviderNameHint` | `UI` | Preferred host name substring; empty disables the hint |
-| `Jab.ViewModelFactory_FactoryNameFormat` | `Create{ViewModel}` | Factory method name pattern |
+| Property                                         | Default             | Purpose                                                |
+| ------------------------------------------------ | ------------------- | ------------------------------------------------------ |
+| `Jab.ViewModelFactory_PreferredProviderNameHint` | `UI`                | Preferred host name substring; empty disables the hint |
+| `Jab.ViewModelFactory_FactoryNameFormat`         | `Create{ViewModel}` | Factory method name pattern                            |
 
 Diagnostic severity uses standard `.editorconfig` keys:
 

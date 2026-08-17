@@ -95,9 +95,7 @@ The delegate still remains strongly typed and registered through Jab. It does no
 For a class host, the generator emits a partial implementation that **returns the requested delegate**:
 
 ```csharp
-public static partial Func<Guid, CustomerViewModel> CreateCustomerViewModel(
-    ICustomerApi api,
-    ILogger<CustomerViewModel> logger)
+public static partial Func<Guid, CustomerViewModel> CreateCustomerViewModel(ICustomerApi api, ILogger<CustomerViewModel> logger)
 {
     return (Guid id) => new CustomerViewModel(id, api, logger);
 }
@@ -153,9 +151,7 @@ JVMF002 reports the missing delegate registration and class stub. Its code fix p
 [Transient<Func<Guid, CustomerViewModel>>(Factory = nameof(CreateCustomerViewModel))]
 public partial class AppContainer
 {
-    public static partial Func<Guid, CustomerViewModel> CreateCustomerViewModel(
-        ICustomerApi d0,
-        ILogger<CustomerViewModel> d1);
+    public static partial Func<Guid, CustomerViewModel> CreateCustomerViewModel(ICustomerApi d0, ILogger<CustomerViewModel> d1);
 }
 ```
 
@@ -296,9 +292,7 @@ A class `[ServiceProvider]` or class `[ServiceProviderModule]` uses the normal p
 [Transient<Func<MainViewModel>>(Factory = nameof(CreateMainViewModel))]
 public partial class AppContainer
 {
-    public static partial Func<MainViewModel> CreateMainViewModel(
-        ApiClient d0,
-        ILogger<MainViewModel> d1);
+    public static partial Func<MainViewModel> CreateMainViewModel(ApiClient d0, ILogger<MainViewModel> d1);
 }
 ```
 
@@ -504,17 +498,17 @@ Fix All is intentionally unavailable because multiple cross-document moves can e
 
 ## Diagnostics and Code Fixes
 
-| ID          | Severity | Meaning                                                                                | Code-fix behavior                                                                            |
-| ----------- | -------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| **JVMF001** | Error    | A View requests a factory delegate but is not registered                               | Adds the View and delegate registration to the preferred host; adds a partial stub           |
-| **JVMF002** | Error    | A registered View lacks the exact delegate registration/factory name and/or stub       | Adds the missing registration and partial stub                                               |
-| **JVMF003** | Error    | No public ViewModel constructor matches the runtime prefix                             | Align the delegate arguments and constructor prefix                                          |
-| **JVMF004** | Error    | Constructor selection is ambiguous                                                     | Offers `[InjectionConstructor]` on the chosen constructor                                    |
-| **JVMF005** | Info     | VMF registrations are on a non-preferred host                                          | Moves one source host to its preferred destination                                           |
-| **JVMF006** | Warning  | View and delegate registrations use different lifetimes                                | Align `Transient`, `Scoped`, or `Singleton`                                                  |
-| **JVMF007** | Error    | Factory requests produce the same callable C# signature                                | Change naming or signatures; conflicting generation is suppressed                            |
+| ID          | Severity | Meaning                                                                          | Code-fix behavior                                                                  |
+| ----------- | -------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| **JVMF001** | Error    | A View requests a factory delegate but is not registered                         | Adds the View and delegate registration to the preferred host; adds a partial stub |
+| **JVMF002** | Error    | A registered View lacks the exact delegate registration/factory name and/or stub | Adds the missing registration and partial stub                                     |
+| **JVMF003** | Error    | No public ViewModel constructor matches the runtime prefix                       | Align the delegate arguments and constructor prefix                                |
+| **JVMF004** | Error    | Constructor selection is ambiguous                                               | Offers `[InjectionConstructor]` on the chosen constructor                          |
+| **JVMF005** | Info     | VMF registrations are on a non-preferred host                                    | Moves one source host to its preferred destination                                 |
+| **JVMF006** | Warning  | View and delegate registrations use different lifetimes                          | Align `Transient`, `Scoped`, or `Singleton`                                        |
+| **JVMF007** | Error    | Factory requests produce the same callable C# signature                          | Change naming or signatures; conflicting generation is suppressed                  |
 
-Code fixes preserve the View lifetime as the first JVMF002 option. Registration attributes are fully qualified, avoiding dependency on `using Jab;`.
+Code fixes preserve the View lifetime as the first JVMF002 option. Registration attributes use `Jab.` when `using Jab;` is missing, and drop the host namespace prefix from type names.
 
 Fix All is intentionally unavailable for:
 
@@ -543,9 +537,7 @@ Custom delegates follow the same runtime-prefix and injected-suffix rules as `Fu
 ### Multiple factories on one View
 
 ```csharp
-public DashboardView(
-    Func<SummaryViewModel> summary,
-    Func<Guid, DetailViewModel> detail)
+public DashboardView(Func<SummaryViewModel> summary, Func<Guid, DetailViewModel> detail)
 {
 }
 ```
@@ -562,9 +554,7 @@ public sealed class SettingsViewModel
     {
     }
 
-    public SettingsViewModel(
-        ILogger<SettingsViewModel> logger,
-        IUserPreferences preferences)
+    public SettingsViewModel(ILogger<SettingsViewModel> logger, IUserPreferences preferences)
     {
     }
 }

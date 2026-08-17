@@ -206,9 +206,10 @@ public sealed class JabViewModelFactoryAnalyzer : DiagnosticAnalyzer
                                                            (INamedTypeSymbol View, INamedTypeSymbol ViewModel, INamedTypeSymbol FuncType) pair, ViewModelFactoryInfo factoryInfo,
                                                            bool hasAttribute, bool hasStub)
     {
+        var contextNamespace = provider.ContainingNamespace?.IsGlobalNamespace == false ? provider.ContainingNamespace.ToDisplayString() : null;
         var props = ImmutableDictionary<string, string?>.Empty.Add("viewModelName", pair.ViewModel.ToDisplayString()).Add("viewModelShort", pair.ViewModel.Name)
-                                                        .Add("viewName", pair.View.ToDisplayString()).Add("funcType", factoryInfo.FuncTypeDisplay)
-                                                        .Add("runtimeTypes", factoryInfo.GetRuntimeTypesString()).Add("injectedSignature", factoryInfo.InjectedSignature)
+                                                        .Add("viewName", pair.View.ToDisplayString()).Add("funcType", factoryInfo.FormatFunc(contextNamespace))
+                                                        .Add("runtimeTypes", factoryInfo.GetRuntimeTypesString()).Add("injectedSignature", factoryInfo.FormatInjectedSignature(contextNamespace))
                                                         .Add("factoryName", factoryInfo.FactoryName).Add("viewLifetime", viewReg.Lifetime)
                                                         .Add("hasAttribute", hasAttribute.ToString()).Add("hasStub", hasStub.ToString());
 

@@ -107,6 +107,46 @@ public class GeneratorTests
     }
 
     [Fact]
+    public void EmitsContextRelativeTypeNames()
+    {
+        const string source = """
+                              using System;
+                              using Jab;
+
+                              namespace Demo.App
+                              {
+                                  public class MainViewModel
+                                  {
+                                      public MainViewModel(Guid id, Demo.App.Services.ApiClient api) { }
+                                  }
+
+                                  public class MainView
+                                  {
+                                      public MainView(Func<Guid, MainViewModel> f) { }
+                                  }
+
+                                  [ServiceProvider]
+                                  [Transient<MainView>]
+                                  public partial class AppContainer
+                                  {
+                                      public static partial Func<Guid, MainViewModel> CreateMainViewModel(Demo.App.Services.ApiClient d0);
+                                  }
+                              }
+
+                              namespace Demo.App.Services
+                              {
+                                  public class ApiClient { }
+                              }
+                              """;
+
+        var result = RunGenerator(source);
+        var text = Assert.Single(result.GeneratedTrees.Where(t => t.FilePath.Contains("ViewModelFactories"))).ToString();
+        Assert.Contains("public static partial Func<Guid, MainViewModel> CreateMainViewModel(Services.ApiClient d0)", text);
+        Assert.Contains("return (Guid a0) => new MainViewModel(a0, d0);", text);
+        Assert.DoesNotContain("global::", text);
+    }
+
+    [Fact]
     public void SkipsIgnoredView()
     {
         const string source = """
@@ -197,7 +237,7 @@ public class GeneratorTests
         Assert.NotEmpty(factoryFiles);
         var text = String.Join("\n", factoryFiles.Select(t => t.ToString()));
         Assert.Contains("partial interface IAppUiProvider", text);
-        Assert.Contains("public static partial global::System.Func<global::MainViewModel> CreateMainViewModel", text);
+        Assert.Contains("public static partial Func<MainViewModel> CreateMainViewModel", text);
         Assert.DoesNotContain("partial class IAppUiProvider", text);
         Assert.DoesNotContain("AppServiceProvider", text.Contains("ViewModelFactories") ? text : "");
 
