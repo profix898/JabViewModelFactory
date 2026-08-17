@@ -8,14 +8,13 @@ namespace Jab.ViewModelFactory;
 /// Resolves factory method names from MSBuild / analyzer config.
 /// </summary>
 /// <remarks>
-/// Property <c>Jab.ViewModelFactory_FactoryNameFormat</c> (default <c>Create{ViewModel}</c>).
+/// Property <c>JabViewModelFactory_FactoryNameFormat</c> (default <c>Create{ViewModel}</c>).
 /// Placeholders: <c>{ViewModel}</c> (short name), <c>{ViewModelFull}</c> (not used in method names — short only).
 /// </remarks>
 internal static class FactoryNaming
 {
     internal const string DefaultFormat = "Create{ViewModel}";
-    internal const string FormatProperty = "build_property.Jab.ViewModelFactory_FactoryNameFormat";
-    internal const string FormatPropertyAlt = "build_property.JabViewModelFactory_FactoryNameFormat";
+    internal const string FormatProperty = "build_property.JabViewModelFactory_FactoryNameFormat";
 
     /// <summary>
     /// Reads the factory name format (default <c>Create{ViewModel}</c>).
@@ -25,11 +24,8 @@ internal static class FactoryNaming
         if (optionsProvider is null)
             return DefaultFormat;
 
-        if (optionsProvider.GlobalOptions.TryGetValue(FormatProperty, out var value) || optionsProvider.GlobalOptions.TryGetValue(FormatPropertyAlt, out value))
-        {
-            if (!String.IsNullOrWhiteSpace(value))
-                return value.Trim();
-        }
+        if (optionsProvider.GlobalOptions.TryGetValue(FormatProperty, out var value) && !String.IsNullOrWhiteSpace(value))
+            return value.Trim();
 
         return DefaultFormat;
     }

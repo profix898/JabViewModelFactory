@@ -1,6 +1,11 @@
 <Project>
-    <ItemGroup>
-        <CompilerVisibleProperty Include="Jab.ViewModelFactory_PreferredProviderNameHint"/>
-        <CompilerVisibleProperty Include="Jab.ViewModelFactory_FactoryNameFormat"/>
-    </ItemGroup>
+  <!--
+    CompilerVisibleProperty values become MSBuild $(Name) lookups. Dots in the name are
+    parsed as property access (e.g. $(Jab.ViewModelFactory_X) → $(Jab).ViewModelFactory_X)
+    and fail MSB4184. Use undotted names only.
+  -->
+  <ItemGroup>
+    <CompilerVisibleProperty Include="JabViewModelFactory_PreferredProviderNameHint" />
+    <CompilerVisibleProperty Include="JabViewModelFactory_FactoryNameFormat" />
+  </ItemGroup>
 </Project>

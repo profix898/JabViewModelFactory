@@ -226,8 +226,8 @@ Full behavior and fixes: [DESIGN.md - Diagnostics and code fixes](./DESIGN.md#di
 
 | Property                                         | Default             | Purpose                                                |
 | ------------------------------------------------ | ------------------- | ------------------------------------------------------ |
-| `Jab.ViewModelFactory_PreferredProviderNameHint` | `UI`                | Preferred host name substring; empty disables the hint |
-| `Jab.ViewModelFactory_FactoryNameFormat`         | `Create{ViewModel}` | Factory method name pattern                            |
+| `JabViewModelFactory_PreferredProviderNameHint` | `UI`                | Preferred host name substring; empty disables the hint |
+| `JabViewModelFactory_FactoryNameFormat`         | `Create{ViewModel}` | Factory method name pattern                            |
 
 Diagnostic severity uses standard `.editorconfig` keys:
 

@@ -419,10 +419,10 @@ For class hosts, matching the exact partial definition prevents the generator fr
 
 ### Factory naming
 
-The default method name is `Create{ViewModel}`. It can be changed through `Jab.ViewModelFactory_FactoryNameFormat`.
+The default method name is `Create{ViewModel}`. It can be changed through `JabViewModelFactory_FactoryNameFormat`.
 
 ```xml
-<Jab.ViewModelFactory_FactoryNameFormat>Make{ViewModel}</Jab.ViewModelFactory_FactoryNameFormat>
+<JabViewModelFactory_FactoryNameFormat>Make{ViewModel}</JabViewModelFactory_FactoryNameFormat>
 ```
 
 Invalid configured identifiers fall back to the default `Create{ViewModel}` form.
@@ -575,25 +575,25 @@ JVMF006 warns when they differ.
 
 ## Configuration
 
-The package ships `buildTransitive/Jab.ViewModelFactory.props`, exposing supported MSBuild properties to the analyzer and generator.
+The package ships `buildTransitive/Jab.ViewModelFactory.props`, exposing supported MSBuild properties to the analyzer and generator. Property names must not contain dots: `CompilerVisibleProperty` is expanded as `$(Name)`, and `$(Jab.ViewModelFactory_X)` is parsed as `$(Jab).ViewModelFactory_X` (MSB4184).
 
 ### Preferred provider name hint
 
-`Jab.ViewModelFactory_PreferredProviderNameHint` defaults to `UI`. Matching is case-insensitive; an empty value disables the heuristic.
+`JabViewModelFactory_PreferredProviderNameHint` defaults to `UI`. Matching is case-insensitive; an empty value disables the heuristic.
 
 ```xml
 <PropertyGroup>
-  <Jab.ViewModelFactory_PreferredProviderNameHint>Presentation</Jab.ViewModelFactory_PreferredProviderNameHint>
+  <JabViewModelFactory_PreferredProviderNameHint>Presentation</JabViewModelFactory_PreferredProviderNameHint>
 </PropertyGroup>
 ```
 
 ### Factory name format
 
-`Jab.ViewModelFactory_FactoryNameFormat` defaults to `Create{ViewModel}`.
+`JabViewModelFactory_FactoryNameFormat` defaults to `Create{ViewModel}`.
 
 ```xml
 <PropertyGroup>
-  <Jab.ViewModelFactory_FactoryNameFormat>Build{ViewModel}</Jab.ViewModelFactory_FactoryNameFormat>
+  <JabViewModelFactory_FactoryNameFormat>Build{ViewModel}</JabViewModelFactory_FactoryNameFormat>
 </PropertyGroup>
 ```
 

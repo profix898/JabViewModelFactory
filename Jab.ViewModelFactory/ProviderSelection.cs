@@ -33,14 +33,13 @@ internal static class ProviderSelection
 
     internal const string IgnoreViewModelFactoryContainerAttribute = "Jab.ViewModelFactory.IgnoreViewModelFactoryContainerAttribute";
 
-    internal const string PreferredProviderNameHintProperty = "build_property.Jab.ViewModelFactory_PreferredProviderNameHint";
-    internal const string PreferredProviderNameHintPropertyAlt = "build_property.JabViewModelFactory_PreferredProviderNameHint";
+    internal const string PreferredProviderNameHintProperty = "build_property.JabViewModelFactory_PreferredProviderNameHint";
     internal const string ServiceProviderAttribute = "Jab.ServiceProviderAttribute";
     internal const string ServiceProviderModuleAttribute = "Jab.ServiceProviderModuleAttribute";
     internal const string ViewModelFactoryTargetAttribute = "Jab.ViewModelFactory.ViewModelFactoryTargetAttribute";
 
     /// <summary>
-    /// Reads <c>Jab.ViewModelFactory_PreferredProviderNameHint</c> from analyzer config.
+    /// Reads <c>JabViewModelFactory_PreferredProviderNameHint</c> from analyzer config.
     /// Default is <c>UI</c>. Explicit empty string disables the name heuristic.
     /// </summary>
     public static string GetPreferredProviderNameHint(AnalyzerConfigOptionsProvider? optionsProvider)
@@ -48,8 +47,7 @@ internal static class ProviderSelection
         if (optionsProvider is null)
             return DefaultPreferredProviderNameHint;
 
-        if (optionsProvider.GlobalOptions.TryGetValue(PreferredProviderNameHintProperty, out var value)
-            || optionsProvider.GlobalOptions.TryGetValue(PreferredProviderNameHintPropertyAlt, out value))
+        if (optionsProvider.GlobalOptions.TryGetValue(PreferredProviderNameHintProperty, out var value))
             return value?.Trim() ?? "";
 
         return DefaultPreferredProviderNameHint;
